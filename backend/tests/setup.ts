@@ -6,7 +6,9 @@ import path from "path";
 // Before each test FILE, re-seed the database to ensure a clean state.
 // This runs once per test file (not per test).
 beforeAll(() => {
-  // Drop and recreate all data
+  // Disable foreign keys during cleanup to avoid ordering issues
+  db.pragma("foreign_keys = OFF");
+
   db.exec("DELETE FROM audit_log");
   db.exec("DELETE FROM chat_messages");
   db.exec("DELETE FROM payments");
@@ -15,9 +17,11 @@ beforeAll(() => {
   db.exec("DELETE FROM parents");
   db.exec("DELETE FROM students");
 
-  // Also drop FIN-50 tables if they exist (only on branches that have them)
+  // FIN-50 tables (may not exist on all branches)
   try { db.exec("DELETE FROM reminders"); } catch {}
   try { db.exec("DELETE FROM overdue_notes"); } catch {}
+
+  db.pragma("foreign_keys = ON");
 
   // Re-seed
   const seedPath = path.join(__dirname, "../src/db/seed.sql");
