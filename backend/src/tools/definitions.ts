@@ -70,6 +70,67 @@ const tools: Anthropic.Tool[] = [
       required: ["payer_name"],
     },
   },
+  {
+    name: "mark_reminder_sent",
+    description:
+      "Mark that a reminder was sent to a family for an overdue installment. Use this when the HOD says they sent or copied a reminder. The tone (gentle/firm/escalation) is determined automatically from how many days overdue.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        student_id: {
+          type: "number",
+          description: "The student's ID",
+        },
+        installment_id: {
+          type: "number",
+          description: "The overdue installment's ID",
+        },
+      },
+      required: ["student_id", "installment_id"],
+    },
+  },
+  {
+    name: "record_promise",
+    description:
+      "Record that a family promised to pay by a specific date. The family will be hidden from the overdue list until that date. Use this when the HOD says a parent promised to pay.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        student_id: {
+          type: "number",
+          description: "The student's ID",
+        },
+        note: {
+          type: "string",
+          description: "What the HOD noted, e.g. 'Spoke to mother, paying Friday'",
+        },
+        promise_date: {
+          type: "string",
+          description: "The date the parent promised to pay by (YYYY-MM-DD)",
+        },
+      },
+      required: ["student_id", "note", "promise_date"],
+    },
+  },
+  {
+    name: "log_overdue_note",
+    description:
+      "Log a note about an overdue family without a promise date. Use this when the HOD wants to record something about a family, e.g. 'Called, no answer' or 'Family travelling'.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        student_id: {
+          type: "number",
+          description: "The student's ID",
+        },
+        note: {
+          type: "string",
+          description: "The note to log",
+        },
+      },
+      required: ["student_id", "note"],
+    },
+  },
 ];
 
 export default tools;

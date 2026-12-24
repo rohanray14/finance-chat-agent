@@ -176,13 +176,20 @@ export function getPaymentStatus(input: { student_id: number }) {
   };
 }
 
+// Determine reminder tone based on how many days overdue
+function reminderTone(daysOverdue: number): "gentle" | "firm" | "escalation" {
+  if (daysOverdue <= 14) return "gentle";
+  if (daysOverdue <= 30) return "firm";
+  return "escalation";
+}
+
 export function getOverdueFamilies() {
   const today = new Date().toISOString().split("T")[0];
 
   const overdue = db
     .prepare(
-      `SELECT s.name as student_name, s.course,
-              i.amount_paise, fp.currency, i.due_date,
+      `SELECT s.id as student_id, s.name as student_name, s.course,
+              i.id as installment_id, i.amount_paise, fp.currency, i.due_date,
               julianday(?) - julianday(i.due_date) as days_overdue,
               p.name as parent_name
        FROM installments i
@@ -190,11 +197,18 @@ export function getOverdueFamilies() {
        JOIN students s ON s.id = fp.student_id
        LEFT JOIN parents p ON p.student_id = s.id AND p.is_payer = 1
        WHERE i.status = 'unpaid' AND i.due_date < ?
+         -- Exclude installments with an in-transit payment (seen_by_gateway)
+         AND NOT EXISTS (
+           SELECT 1 FROM payments pay
+           WHERE pay.installment_id = i.id AND pay.confirmation = 'seen_by_gateway'
+         )
        ORDER BY (i.amount_paise * (julianday(?) - julianday(i.due_date))) DESC`
     )
     .all(today, today, today) as Array<{
+    student_id: number;
     student_name: string;
     course: string;
+    installment_id: number;
     amount_paise: number;
     currency: string;
     due_date: string;
@@ -206,17 +220,105 @@ export function getOverdueFamilies() {
     return { found: false, message: "No overdue families" };
   }
 
-  return {
-    found: true,
-    families: overdue.map((o) => ({
+  // For each overdue family, look up reminder history and notes
+  const families = overdue.map((o) => {
+    const daysOverdue = Math.floor(o.days_overdue);
+
+    // Reminder history for this installment
+    const reminders = db
+      .prepare(
+        "SELECT COUNT(*) as count, MAX(created_at) as last_sent FROM reminders WHERE installment_id = ?"
+      )
+      .get(o.installment_id) as { count: number; last_sent: string | null };
+
+    // Latest note/promise for this student
+    const latestNote = db
+      .prepare(
+        "SELECT note, promise_date, created_at FROM overdue_notes WHERE student_id = ? ORDER BY created_at DESC LIMIT 1"
+      )
+      .get(o.student_id) as { note: string; promise_date: string | null; created_at: string } | undefined;
+
+    // If there's an active promise (promise_date in the future), hide from list
+    if (latestNote?.promise_date && latestNote.promise_date >= today) {
+      return null; // filtered out below
+    }
+
+    return {
+      studentId: o.student_id,
       studentName: o.student_name,
       course: o.course,
+      installmentId: o.installment_id,
       amountOwed: formatMoney(o.amount_paise, o.currency),
       dueDate: formatDate(o.due_date),
-      daysOverdue: Math.floor(o.days_overdue),
+      daysOverdue,
       parentName: o.parent_name,
-    })),
-  };
+      reminderCount: reminders.count,
+      lastReminderDate: reminders.last_sent ? formatDate(reminders.last_sent.split("T")[0].split(" ")[0]) : null,
+      suggestedTone: reminderTone(daysOverdue),
+      latestNote: latestNote?.note || null,
+      promiseDate: latestNote?.promise_date ? formatDate(latestNote.promise_date) : null,
+    };
+  }).filter(Boolean);
+
+  if (families.length === 0) {
+    return { found: false, message: "No overdue families (all have active promises to pay)" };
+  }
+
+  return { found: true, families };
+}
+
+export function markReminderSent(input: { student_id: number; installment_id: number }) {
+  // Determine tone from days overdue
+  const installment = db
+    .prepare("SELECT due_date FROM installments WHERE id = ?")
+    .get(input.installment_id) as { due_date: string } | undefined;
+
+  if (!installment) {
+    return { success: false, message: "Installment not found" };
+  }
+
+  const today = new Date().toISOString().split("T")[0];
+  const daysOverdue = Math.floor(
+    (new Date(today).getTime() - new Date(installment.due_date).getTime()) / (1000 * 60 * 60 * 24)
+  );
+  const tone = reminderTone(daysOverdue);
+
+  db.prepare(
+    "INSERT INTO reminders (student_id, installment_id, tone, sent_by) VALUES (?, ?, ?, 'hod')"
+  ).run(input.student_id, input.installment_id, tone);
+
+  // Audit log
+  db.prepare(
+    "INSERT INTO audit_log (actor, action, details, source) VALUES ('hod', 'reminder_sent', ?, 'human')"
+  ).run(JSON.stringify({ student_id: input.student_id, installment_id: input.installment_id, tone }));
+
+  return { success: true, tone, message: `Reminder marked as sent (${tone} tone)` };
+}
+
+export function recordPromise(input: { student_id: number; note: string; promise_date: string }) {
+  db.prepare(
+    "INSERT INTO overdue_notes (student_id, note, promise_date, logged_by) VALUES (?, ?, ?, 'hod')"
+  ).run(input.student_id, input.note, input.promise_date);
+
+  // Audit log
+  db.prepare(
+    "INSERT INTO audit_log (actor, action, details, source) VALUES ('hod', 'promise_recorded', ?, 'human')"
+  ).run(JSON.stringify({ student_id: input.student_id, note: input.note, promise_date: input.promise_date }));
+
+  return { success: true, message: `Promise recorded. Family hidden from overdue list until ${formatDate(input.promise_date)}.` };
+}
+
+export function logOverdueNote(input: { student_id: number; note: string }) {
+  db.prepare(
+    "INSERT INTO overdue_notes (student_id, note, logged_by) VALUES (?, ?, 'hod')"
+  ).run(input.student_id, input.note);
+
+  // Audit log
+  db.prepare(
+    "INSERT INTO audit_log (actor, action, details, source) VALUES ('hod', 'overdue_note', ?, 'human')"
+  ).run(JSON.stringify({ student_id: input.student_id, note: input.note }));
+
+  return { success: true, message: "Note saved." };
 }
 
 export function getUnmatchedPayments() {
@@ -290,6 +392,12 @@ export function runTool(name: string, input: Record<string, unknown>): unknown {
       return getUnmatchedPayments();
     case "search_by_payer":
       return searchByPayer(input as { payer_name: string });
+    case "mark_reminder_sent":
+      return markReminderSent(input as { student_id: number; installment_id: number });
+    case "record_promise":
+      return recordPromise(input as { student_id: number; note: string; promise_date: string });
+    case "log_overdue_note":
+      return logOverdueNote(input as { student_id: number; note: string });
     default:
       return { error: `Unknown tool: ${name}` };
   }

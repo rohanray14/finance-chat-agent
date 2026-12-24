@@ -83,3 +83,12 @@ INSERT INTO payments (id, amount_paise, currency, payer_name, source, confirmati
 -- Unmatched payment: no payer name
 INSERT INTO payments (id, amount_paise, currency, payer_name, source, confirmation, reference_id, installment_id, match_method, received_at) VALUES
   (4, 5900000, 'INR', NULL, 'neft', 'in_the_bank', NULL, NULL, NULL, '2027-01-22');
+
+-- Reminders: Priya has had 2 reminders sent (matches FIN-50 acceptance criteria)
+INSERT INTO reminders (student_id, installment_id, tone, sent_by, created_at) VALUES
+  (2, 3, 'gentle', 'hod', '2026-12-05'),
+  (2, 3, 'firm',   'hod', '2026-12-15');
+
+-- Overdue note: Zara's father promised to pay
+INSERT INTO overdue_notes (student_id, note, promise_date, logged_by, created_at) VALUES
+  (8, 'Spoke to Farhan Khan, he will pay by end of December', '2026-12-31', 'hod', '2026-12-10');

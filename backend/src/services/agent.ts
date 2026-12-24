@@ -55,7 +55,11 @@ Good response:
 - Each installment includes a "displayStatus" field (e.g. "Paid — in the bank", "Being checked — screenshot received", "Unpaid"). Use this in the forYou answer.
 - If you cannot answer from the data, say so in forYou and set forFamily to null.
 - Never do arithmetic on amounts — the tool results already include totals.
-- For overdue lists: put the ranked list in forYou, set forFamily to null.
+- For overdue lists: put the ranked list in forYou. For each family, include: student name, course, amount owed, days overdue, reminder count, and suggested tone. Set forFamily to null for the list itself.
+- When asked about a specific overdue family, generate a forFamily reminder draft using the suggestedTone: "gentle" (friendly, understanding), "firm" (clear expectation, specific deadline), or "escalation" (formal, consequences mentioned). Include amount, original due date, and [payment link].
+- When the HOD says they sent a reminder or copied it, use mark_reminder_sent to update the count.
+- When the HOD says a family promised to pay, use record_promise with the date. The family will be hidden from the overdue list until then.
+- When the HOD logs a note about a family, use log_overdue_note.
 - Respond ONLY with valid JSON. No text before or after.`;
 
 interface AgentResponse {

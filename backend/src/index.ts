@@ -27,6 +27,18 @@ app.get("/api/students", (_req, res) => {
 // Chat routes
 app.use("/api/chat", chatRouter);
 
+// Mark reminder sent (called from the detail panel button)
+app.post("/api/overdue/mark-sent", (req, res) => {
+  const { student_id, installment_id } = req.body;
+  if (!student_id || !installment_id) {
+    res.status(400).json({ error: "student_id and installment_id required" });
+    return;
+  }
+  const { markReminderSent } = require("./tools/handlers");
+  const result = markReminderSent({ student_id, installment_id });
+  res.json(result);
+});
+
 app.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`);
 });

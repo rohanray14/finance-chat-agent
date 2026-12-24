@@ -77,6 +77,26 @@ CREATE TABLE IF NOT EXISTS audit_log (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Reminders sent to families about overdue payments
+CREATE TABLE IF NOT EXISTS reminders (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id      INTEGER NOT NULL REFERENCES students(id),
+  installment_id  INTEGER NOT NULL REFERENCES installments(id),
+  tone            TEXT NOT NULL CHECK (tone IN ('gentle', 'firm', 'escalation')),
+  sent_by         TEXT NOT NULL DEFAULT 'hod',
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Notes the HOD logs about overdue families (e.g. "spoke to mother, paying Friday")
+CREATE TABLE IF NOT EXISTS overdue_notes (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id      INTEGER NOT NULL REFERENCES students(id),
+  note            TEXT NOT NULL,
+  promise_date    TEXT,                 -- if the parent promised to pay by a date (YYYY-MM-DD)
+  logged_by       TEXT NOT NULL DEFAULT 'hod',
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_parents_student ON parents(student_id);
 CREATE INDEX IF NOT EXISTS idx_fee_plans_student ON fee_plans(student_id);
@@ -85,3 +105,5 @@ CREATE INDEX IF NOT EXISTS idx_installments_status ON installments(status);
 CREATE INDEX IF NOT EXISTS idx_payments_installment ON payments(installment_id);
 CREATE INDEX IF NOT EXISTS idx_payments_payer ON payments(payer_name);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(created_at);
+CREATE INDEX IF NOT EXISTS idx_reminders_student ON reminders(student_id);
+CREATE INDEX IF NOT EXISTS idx_overdue_notes_student ON overdue_notes(student_id);

@@ -5,6 +5,9 @@ import {
   getOverdueFamilies,
   getUnmatchedPayments,
   searchByPayer,
+  markReminderSent,
+  recordPromise,
+  logOverdueNote,
 } from "../src/tools/handlers";
 
 // These tests use the seed data from seed.sql.
@@ -201,7 +204,7 @@ describe("FIN-50: Overdue families", () => {
 
   it("includes amount owed and days overdue", () => {
     const result = getOverdueFamilies();
-    const first = result.families![0];
+    const first = result.families![0] as Record<string, unknown>;
     expect(first.amountOwed).toBeTruthy();
     expect(first.daysOverdue).toBeGreaterThan(0);
     expect(first.studentName).toBeTruthy();
@@ -209,9 +212,8 @@ describe("FIN-50: Overdue families", () => {
 
   it("is ranked by amount × days overdue (highest first)", () => {
     const result = getOverdueFamilies();
-    const families = result.families!;
+    const families = result.families! as Array<{ amountOwed: string; daysOverdue: number }>;
 
-    // Verify descending order by checking each pair
     for (let i = 0; i < families.length - 1; i++) {
       const scoreA =
         parseInt(families[i].amountOwed.replace(/[₹,]/g, "")) *
@@ -225,9 +227,58 @@ describe("FIN-50: Overdue families", () => {
 
   it("does not include paid students", () => {
     const result = getOverdueFamilies();
-    const names = result.families!.map((f) => f.studentName);
+    const names = result.families!.map((f: { studentName: string }) => f.studentName);
     // Aarav's first installment is paid, and second isn't due yet — should not appear
     expect(names).not.toContain("Aarav Mehta");
+  });
+
+  it("includes reminder count and last reminder date", () => {
+    const result = getOverdueFamilies();
+    // Priya has 2 reminders in seed data
+    const priya = result.families!.find((f: { studentName: string }) => f.studentName === "Priya Sharma") as Record<string, unknown>;
+    expect(priya).toBeTruthy();
+    expect(priya.reminderCount).toBe(2);
+    expect(priya.lastReminderDate).toBeTruthy();
+  });
+
+  it("includes suggested tone based on days overdue", () => {
+    const result = getOverdueFamilies();
+    for (const family of result.families! as Array<{ suggestedTone: string }>) {
+      expect(["gentle", "firm", "escalation"]).toContain(family.suggestedTone);
+    }
+  });
+
+  it("hides families with active promise to pay", () => {
+    const result = getOverdueFamilies();
+    const names = result.families!.map((f: { studentName: string }) => f.studentName);
+    // Zara has a promise_date of 2026-12-31 which is in the future (today is 2026-12-24)
+    expect(names).not.toContain("Zara Khan");
+  });
+});
+
+describe("FIN-50: Reminder actions", () => {
+  it("marks a reminder as sent", () => {
+    // Priya, installment 3 (first overdue installment)
+    const result = markReminderSent({ student_id: 2, installment_id: 3 });
+    expect(result.success).toBe(true);
+    expect(result.tone).toBeTruthy();
+  });
+
+  it("records a promise to pay", () => {
+    const result = recordPromise({
+      student_id: 6, // Neha
+      note: "Spoke to Amit Gupta, paying by January 5th",
+      promise_date: "2027-01-05",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("logs a note about an overdue family", () => {
+    const result = logOverdueNote({
+      student_id: 2, // Priya
+      note: "Called, no answer",
+    });
+    expect(result.success).toBe(true);
   });
 });
 
