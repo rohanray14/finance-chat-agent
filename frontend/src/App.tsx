@@ -1,21 +1,45 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import ChatPane from "./components/chat/ChatPane";
+import DetailPanel from "./components/panels/DetailPanel";
 
 function App() {
-  const [backendStatus, setBackendStatus] = useState<string>("checking...");
+  const [panelType, setPanelType] = useState<string | null>(null);
+  const [panelData, setPanelData] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch("http://localhost:3001/api/health")
-      .then((res) => res.json())
-      .then((data) => setBackendStatus(data.status))
-      .catch(() => setBackendStatus("unreachable"));
-  }, []);
+  const handlePanelUpdate = (type: string | null, data: string | null) => {
+    if (type && data) {
+      setPanelType(type);
+      setPanelData(data);
+    }
+  };
 
   return (
-    <div style={{ fontFamily: "system-ui", padding: "2rem" }}>
-      <h1>Finance Desk</h1>
-      <p>
-        Backend: <strong>{backendStatus}</strong>
-      </p>
+    <div
+      style={{
+        display: "flex",
+        height: "100vh",
+        fontFamily: "system-ui, -apple-system, sans-serif",
+        backgroundColor: "#111827",
+        color: "#e5e7eb",
+      }}
+    >
+      {/* Chat — left side */}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <ChatPane onPanelUpdate={handlePanelUpdate} />
+      </div>
+
+      {/* Detail panel — right side */}
+      <div
+        style={{
+          width: "380px",
+          borderLeft: "1px solid #374151",
+          backgroundColor: "#1f2937",
+          padding: "1rem",
+          overflowY: "auto",
+        }}
+      >
+        <DetailPanel panelType={panelType} panelData={panelData} />
+      </div>
     </div>
   );
 }

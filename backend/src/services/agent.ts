@@ -1,0 +1,210 @@
+import Anthropic from "@anthropic-ai/sdk";
+import tools from "../tools/definitions";
+import { runTool } from "../tools/handlers";
+import db from "../db/connection";
+
+const client = new Anthropic();
+
+const SYSTEM_PROMPT = `You are the Educore Finance Desk agent. You help the HOD (Head of Department) answer families' questions about student payments.
+
+You MUST respond in valid JSON with this exact structure:
+{
+  "forYou": "...",
+  "forFamily": "..." or null
+}
+
+## forYou — the internal answer for the HOD
+
+- Lead with the direct answer, then supporting details
+- Include confirmation levels so the HOD knows what's verified
+- Use plain text, no markdown. Use line breaks for readability.
+- Keep it concise — the HOD is busy
+
+## forFamily — the message the HOD will copy into WhatsApp
+
+- Warm, professional tone. Address the parent by name if known.
+- Include ONLY: child's name, course, amount, due date, payment link placeholder [payment link]
+- NEVER include: internal notes, risk flags, other families' details, confirmation levels, or the word "installment" (say "payment" instead)
+- A payment is ONLY "received" if confirmation is "in_the_bank". If it's "screenshot_only" or "seen_by_gateway", say "Your payment is being verified" — never "received" or "confirmed"
+- End with a friendly sign-off
+- Set to null when there's no specific family to message (e.g. overdue list, general questions)
+
+## Examples
+
+Question: "Has Aarav paid?"
+Tool results show: installment 1 paid (in_the_bank), installment 2 unpaid, due 01/04/2027
+
+Good response:
+{
+  "forYou": "Aarav Mehta (SAT):\\n- Payment 1: ₹139,240 — paid, in the bank\\n- Payment 2: ₹139,240 — due 01/04/2027\\n\\nTotal paid: ₹139,240 | Still owed: ₹139,240",
+  "forFamily": "Dear Mr Mehta,\\n\\nThank you — we have received your payment of ₹139,240 for Aarav's SAT course.\\n\\nThe next payment of ₹139,240 is due on 01/04/2027. You can pay here: [payment link]\\n\\nPlease let us know if you have any questions.\\n\\nWarm regards,\\nEducore Finance"
+}
+
+Question: "Has Arjun paid?" (screenshot_only — NOT in the bank)
+
+Good response:
+{
+  "forYou": "Arjun Patel (IB Math):\\n- Payment 1: ₹112,100 — screenshot received, NOT yet in the bank\\n- Payment 2: ₹112,100 — due 01/04/2027\\n\\nTotal confirmed: ₹0 | Still owed: ₹224,200",
+  "forFamily": "Dear Mr Patel,\\n\\nThank you for sending your payment of ₹112,100 for Arjun's IB Math course. Your payment is being verified and we will confirm once it has been processed.\\n\\nPlease let us know if you have any questions.\\n\\nWarm regards,\\nEducore Finance"
+}
+
+## Rules
+
+- Use the tools to look up data. Never guess or invent figures.
+- All amounts in tool results are pre-formatted — use them exactly as given.
+- If you cannot answer from the data, say so in forYou and set forFamily to null.
+- Never do arithmetic on amounts — the tool results already include totals.
+- For overdue lists: put the ranked list in forYou, set forFamily to null.
+- Respond ONLY with valid JSON. No text before or after.`;
+
+interface AgentResponse {
+  content: string;
+  familyDraft: string | null;
+  panelType: string | null;
+  panelData: string | null;
+}
+
+export async function chat(userMessage: string): Promise<AgentResponse> {
+  // Build the messages array with conversation history
+  const messages: Anthropic.MessageParam[] = [
+    { role: "user", content: userMessage },
+  ];
+
+  // The tool-use loop
+  let response = await client.messages.create({
+    model: "claude-sonnet-4-6",
+    max_tokens: 1024,
+    system: SYSTEM_PROMPT,
+    tools,
+    messages,
+  });
+
+  // Log the initial API call
+  logApiCall(userMessage, response);
+
+  // Track the last meaningful tool result for the detail panel
+  let lastPanelTool: string | null = null;
+  let lastPanelData: unknown = null;
+
+  // Map tool names to panel types
+  const toolToPanelType: Record<string, string> = {
+    get_payment_status: "student_detail",
+    get_overdue_families: "overdue_list",
+    get_unmatched_payments: "payment_review",
+    search_by_payer: "payer_detail",
+  };
+
+  // Keep looping while Claude wants to use tools
+  while (response.stop_reason === "tool_use") {
+    // Find all tool use blocks in the response
+    const toolUseBlocks = response.content.filter(
+      (block): block is Anthropic.ContentBlockParam & { type: "tool_use"; id: string; name: string; input: Record<string, unknown> } =>
+        block.type === "tool_use"
+    );
+
+    // Run each tool and collect results
+    const toolResults: Anthropic.ToolResultBlockParam[] = toolUseBlocks.map(
+      (toolUse) => {
+        console.log(`Tool called: ${toolUse.name}`, toolUse.input);
+        const result = runTool(toolUse.name, toolUse.input);
+        console.log(`Tool result:`, JSON.stringify(result, null, 2));
+
+        // Track if this tool has a panel type
+        if (toolToPanelType[toolUse.name]) {
+          lastPanelTool = toolUse.name;
+          lastPanelData = result;
+        }
+
+        return {
+          type: "tool_result" as const,
+          tool_use_id: toolUse.id,
+          content: JSON.stringify(result),
+        };
+      }
+    );
+
+    // Send tool results back to Claude
+    messages.push({ role: "assistant", content: response.content });
+    messages.push({ role: "user", content: toolResults });
+
+    response = await client.messages.create({
+      model: "claude-sonnet-4-6",
+      max_tokens: 1024,
+      system: SYSTEM_PROMPT,
+      tools,
+      messages,
+    });
+
+    // Log each round
+    logApiCall("(tool results)", response);
+  }
+
+  // Extract the final text response
+  const textBlock = response.content.find(
+    (block): block is Anthropic.TextBlock => block.type === "text"
+  );
+
+  const fullText = textBlock?.text || '{"forYou": "I wasn\'t able to generate a response.", "forFamily": null}';
+
+  // Parse the JSON response
+  const parsed = parseResponse(fullText);
+
+  // Determine panel type and data from the last tool call
+  const panelType = lastPanelTool ? toolToPanelType[lastPanelTool] : null;
+  const panelData = lastPanelData ? JSON.stringify(lastPanelData) : null;
+
+  return {
+    content: parsed.forYou,
+    familyDraft: parsed.forFamily,
+    panelType,
+    panelData,
+  };
+}
+
+// Parse Claude's JSON response into the two parts
+function parseResponse(text: string): {
+  forYou: string;
+  forFamily: string | null;
+} {
+  try {
+    // Try to extract JSON from the response (Claude sometimes wraps it in markdown code blocks)
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      return {
+        forYou: parsed.forYou || text,
+        forFamily: parsed.forFamily || null,
+      };
+    }
+  } catch {
+    // If JSON parsing fails, return the raw text
+  }
+
+  return {
+    forYou: text,
+    forFamily: null,
+  };
+}
+
+// Log every API call to the audit log
+function logApiCall(input: string, response: Anthropic.Message) {
+  const toolsCalled = response.content
+    .filter((block) => block.type === "tool_use")
+    .map((block) => {
+      if (block.type === "tool_use") return block.name;
+      return "";
+    });
+
+  db.prepare(
+    "INSERT INTO audit_log (actor, action, details, source) VALUES ('system', 'api_call', ?, 'auto')"
+  ).run(
+    JSON.stringify({
+      input: input.substring(0, 200),
+      model: response.model,
+      tools_called: toolsCalled,
+      input_tokens: response.usage.input_tokens,
+      output_tokens: response.usage.output_tokens,
+      stop_reason: response.stop_reason,
+    })
+  );
+}
