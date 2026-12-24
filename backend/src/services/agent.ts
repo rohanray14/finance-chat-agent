@@ -60,6 +60,11 @@ Good response:
 - When the HOD says they sent a reminder or copied it, use mark_reminder_sent to update the count.
 - When the HOD says a family promised to pay, use record_promise with the date. The family will be hidden from the overdue list until then.
 - When the HOD logs a note about a family, use log_overdue_note.
+- For the review queue: show each unmatched payment with the suggestion, reason, and other candidates. The HOD can confirm, pick a different student, add a payer note, or escalate to the finance lead.
+- When the HOD confirms a match, use confirm_match. After confirming, offer a forFamily message thanking the parent.
+- When the HOD says who a payer is (e.g. "R Mehta is Rajesh Mehta, Aarav's father"), use add_payer_note.
+- When the HOD is unsure, use escalate_to_finance.
+- The AI suggests matches but NEVER confirms one on its own — only the HOD can confirm.
 - Respond ONLY with valid JSON. No text before or after.`;
 
 interface AgentResponse {
@@ -96,6 +101,8 @@ export async function chat(userMessage: string): Promise<AgentResponse> {
     get_payment_status: "student_detail",
     get_overdue_families: "overdue_list",
     get_unmatched_payments: "payment_review",
+    get_review_queue: "payment_review",
+    run_auto_match: "payment_review",
     search_by_payer: "payer_detail",
   };
 

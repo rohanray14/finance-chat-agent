@@ -1,5 +1,5 @@
 import db from "../db/connection";
-import { runAutoMatch, undoMatch } from "../services/matching";
+import { runAutoMatch, undoMatch, scorePayment } from "../services/matching";
 
 // Format paise to display string: 13924000 → "₹139,240"
 function formatMoney(paise: number, currency: string): string {
@@ -403,6 +403,14 @@ export function runTool(name: string, input: Record<string, unknown>): unknown {
       return runAutoMatchHandler();
     case "undo_match":
       return undoMatch((input as { payment_id: number }).payment_id);
+    case "get_review_queue":
+      return getReviewQueue();
+    case "confirm_match":
+      return confirmMatch(input as { payment_id: number; installment_id: number });
+    case "add_payer_note":
+      return addPayerNote(input as { payer_name: string; student_id: number; note: string });
+    case "escalate_to_finance":
+      return escalateToFinance(input as { payment_id: number; note: string });
     default:
       return { error: `Unknown tool: ${name}` };
   }
@@ -440,4 +448,157 @@ function runAutoMatchHandler() {
       needsReview: reviewQueue.length,
     },
   };
+}
+
+// =============================================================================
+// FIN-49: Approve unsure payment matches
+// =============================================================================
+
+interface UnmatchedPaymentRow {
+  id: number;
+  amount_paise: number;
+  currency: string;
+  payer_name: string | null;
+  source: string;
+  confirmation: string;
+  reference_id: string | null;
+  received_at: string;
+  escalated_to: string | null;
+}
+
+export function getReviewQueue() {
+  const payments = db
+    .prepare(
+      `SELECT id, amount_paise, currency, payer_name, source, confirmation, reference_id, received_at
+       FROM payments
+       WHERE installment_id IS NULL
+       ORDER BY received_at DESC`
+    )
+    .all() as UnmatchedPaymentRow[];
+
+  if (payments.length === 0) {
+    return { found: false, message: "No payments in review queue" };
+  }
+
+  // Score each payment to get suggestions
+  const items = payments.map((p) => {
+    const result = scorePayment(p);
+    return {
+      paymentId: p.id,
+      amount: formatMoney(p.amount_paise, p.currency),
+      payerName: p.payer_name || "(no payer name)",
+      source: p.source,
+      confirmation: p.confirmation,
+      receivedAt: formatDate(p.received_at.split("T")[0]),
+      rejectReason: result.rejectReason,
+      suggestion: result.candidates.length > 0 ? {
+        studentName: result.candidates[0].studentName,
+        studentId: result.candidates[0].studentId,
+        installmentId: result.candidates[0].installmentId,
+        installmentNumber: result.candidates[0].installmentNumber,
+        score: result.candidates[0].score,
+        reason: result.candidates[0].reason,
+      } : null,
+      otherCandidates: result.candidates.slice(1, 4).map((c) => ({
+        studentName: c.studentName,
+        studentId: c.studentId,
+        installmentId: c.installmentId,
+        installmentNumber: c.installmentNumber,
+        score: c.score,
+        reason: c.reason,
+      })),
+    };
+  });
+
+  return { found: true, payments: items };
+}
+
+export function confirmMatch(input: { payment_id: number; installment_id: number }) {
+  const payment = db
+    .prepare("SELECT id, installment_id FROM payments WHERE id = ?")
+    .get(input.payment_id) as { id: number; installment_id: number | null } | undefined;
+
+  if (!payment) return { success: false, message: "Payment not found" };
+  if (payment.installment_id) return { success: false, message: "Payment already matched" };
+
+  const installment = db
+    .prepare(
+      `SELECT i.id, i.status, s.name as student_name
+       FROM installments i
+       JOIN fee_plans fp ON fp.id = i.fee_plan_id
+       JOIN students s ON s.id = fp.student_id
+       WHERE i.id = ?`
+    )
+    .get(input.installment_id) as { id: number; status: string; student_name: string } | undefined;
+
+  if (!installment) return { success: false, message: "Installment not found" };
+
+  // Apply the match
+  db.prepare(
+    "UPDATE payments SET installment_id = ?, match_method = 'manual_hod', match_reason = 'HOD confirmed match' WHERE id = ?"
+  ).run(input.installment_id, input.payment_id);
+
+  db.prepare("UPDATE installments SET status = 'paid' WHERE id = ?").run(input.installment_id);
+
+  // Audit log
+  db.prepare(
+    "INSERT INTO audit_log (actor, action, details, source) VALUES ('hod', 'payment_matched', ?, 'human')"
+  ).run(JSON.stringify({
+    payment_id: input.payment_id,
+    installment_id: input.installment_id,
+    student: installment.student_name,
+  }));
+
+  return {
+    success: true,
+    message: `Payment matched to ${installment.student_name}'s installment.`,
+    studentName: installment.student_name,
+  };
+}
+
+export function addPayerNote(input: { payer_name: string; student_id: number; note: string }) {
+  // Find the parent record for this payer + student
+  const parent = db
+    .prepare("SELECT id, notes FROM parents WHERE name LIKE ? AND student_id = ?")
+    .get(`%${input.payer_name}%`, input.student_id) as { id: number; notes: string | null } | undefined;
+
+  if (parent) {
+    // Update existing parent's notes
+    const newNotes = parent.notes ? `${parent.notes}\n${input.note}` : input.note;
+    db.prepare("UPDATE parents SET notes = ? WHERE id = ?").run(newNotes, parent.id);
+  } else {
+    // Create a new parent entry as a known payer
+    db.prepare(
+      "INSERT INTO parents (name, relationship, student_id, is_payer, notes) VALUES (?, 'unknown', ?, 1, ?)"
+    ).run(input.payer_name, input.student_id, input.note);
+  }
+
+  // Audit log
+  db.prepare(
+    "INSERT INTO audit_log (actor, action, details, source) VALUES ('hod', 'payer_note_added', ?, 'human')"
+  ).run(JSON.stringify({
+    payer_name: input.payer_name,
+    student_id: input.student_id,
+    note: input.note,
+  }));
+
+  return { success: true, message: `Note saved for ${input.payer_name}. Future payments from this payer will suggest this student.` };
+}
+
+export function escalateToFinance(input: { payment_id: number; note: string }) {
+  const payment = db
+    .prepare("SELECT id FROM payments WHERE id = ?")
+    .get(input.payment_id) as { id: number } | undefined;
+
+  if (!payment) return { success: false, message: "Payment not found" };
+
+  // Audit log — in a full system this would move to a finance lead queue
+  db.prepare(
+    "INSERT INTO audit_log (actor, action, details, source) VALUES ('hod', 'escalated_to_finance', ?, 'human')"
+  ).run(JSON.stringify({
+    payment_id: input.payment_id,
+    note: input.note,
+  }));
+
+  return { success: true, message: "Payment sent to the finance lead for review." };
 }

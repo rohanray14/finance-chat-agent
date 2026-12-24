@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect } from "vitest";
 import db from "../src/db/connection";
 import { scorePayment, runAutoMatch, undoMatch } from "../src/services/matching";
 
