@@ -31,10 +31,11 @@ function App() {
       {/* Detail panel — right side */}
       <div
         style={{
-          width: "380px",
+          flex: 1,
+          minWidth: 0,
           borderLeft: "1px solid #374151",
           backgroundColor: "#1f2937",
-          padding: "1rem",
+          padding: "1.5rem",
           overflowY: "auto",
         }}
       >
