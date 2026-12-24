@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import db from "../src/db/connection";
 import {
   getReviewQueue,
@@ -6,6 +6,13 @@ import {
   addPayerNote,
   escalateToFinance,
 } from "../src/tools/handlers";
+
+// Clean up mutations after all tests so other test files aren't affected
+afterAll(() => {
+  // Undo the confirmMatch (payment 3 → installment 2)
+  db.prepare("UPDATE payments SET installment_id = NULL, match_method = NULL, match_reason = NULL WHERE id = 3").run();
+  db.prepare("UPDATE installments SET status = 'unpaid' WHERE id = 2").run();
+});
 
 // =============================================================================
 // FIN-49: Approve unsure payment matches
