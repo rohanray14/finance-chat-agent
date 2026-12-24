@@ -106,6 +106,37 @@ describe("FIN-51: Chat history", () => {
 // FIN-47: Payment status in chat
 // =============================================================================
 
+describe("FIN-47: Display status labels", () => {
+  // Given a family's payment is confirmed in the bank
+  // When I ask "Has Aarav paid?"
+  // Then displayStatus says "Paid — in the bank"
+
+  it("shows 'Paid — in the bank' for confirmed payment", () => {
+    const status = getPaymentStatus({ student_id: 1 });
+    const inst1 = status.installments![0];
+    expect(inst1.displayStatus).toBe("Paid — in the bank");
+  });
+
+  it("shows 'Being checked — screenshot received' for screenshot_only", () => {
+    const status = getPaymentStatus({ student_id: 7 }); // Arjun Patel
+    const inst1 = status.installments![0];
+    expect(inst1.displayStatus).toBe("Being checked — screenshot received");
+  });
+
+  it("shows 'Unpaid' for installment with no payment", () => {
+    const status = getPaymentStatus({ student_id: 2 }); // Priya Sharma — fully unpaid
+    const inst1 = status.installments![0];
+    expect(inst1.displayStatus).toBe("Unpaid");
+  });
+
+  it("includes displayStatus on every installment", () => {
+    const status = getPaymentStatus({ student_id: 1 });
+    for (const inst of status.installments!) {
+      expect(inst.displayStatus).toBeTruthy();
+    }
+  });
+});
+
 describe("FIN-47: Payer search", () => {
   // Given I search for the payer name "Rajesh Mehta"
   // When the results load

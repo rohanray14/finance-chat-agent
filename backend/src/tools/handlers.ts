@@ -146,13 +146,26 @@ export function getPaymentStatus(input: { student_id: number }) {
         ? formatMoney(feePlan.standard_paise, currency)
         : null,
     },
-    installments: installments.map((i) => ({
-      number: i.number,
-      amount: formatMoney(i.amount_paise, currency),
-      dueDate: formatDate(i.due_date),
-      status: i.status,
-      confirmation: i.payment_confirmation || null,
-    })),
+    installments: installments.map((i) => {
+      let displayStatus: string;
+      if (i.status === "paid" && i.payment_confirmation === "in_the_bank") {
+        displayStatus = "Paid — in the bank";
+      } else if (i.payment_confirmation === "screenshot_only") {
+        displayStatus = "Being checked — screenshot received";
+      } else if (i.payment_confirmation === "seen_by_gateway") {
+        displayStatus = "Being checked — seen by gateway";
+      } else {
+        displayStatus = "Unpaid";
+      }
+      return {
+        number: i.number,
+        amount: formatMoney(i.amount_paise, currency),
+        dueDate: formatDate(i.due_date),
+        status: i.status,
+        confirmation: i.payment_confirmation || null,
+        displayStatus,
+      };
+    }),
     summary: {
       totalPaid: formatMoney(totalPaid, currency),
       totalOwed: formatMoney(totalOwed, currency),

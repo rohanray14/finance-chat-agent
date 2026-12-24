@@ -52,6 +52,7 @@ Good response:
 
 - Use the tools to look up data. Never guess or invent figures.
 - All amounts in tool results are pre-formatted — use them exactly as given.
+- Each installment includes a "displayStatus" field (e.g. "Paid — in the bank", "Being checked — screenshot received", "Unpaid"). Use this in the forYou answer.
 - If you cannot answer from the data, say so in forYou and set forFamily to null.
 - Never do arithmetic on amounts — the tool results already include totals.
 - For overdue lists: put the ranked list in forYou, set forFamily to null.

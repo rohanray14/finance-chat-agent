@@ -4,6 +4,7 @@ interface Installment {
   dueDate: string;
   status: string;
   confirmation: string | null;
+  displayStatus: string;
 }
 
 interface StudentDetailData {
@@ -24,20 +25,10 @@ interface StudentDetailData {
   };
 }
 
-function confirmationLabel(confirmation: string | null): {
-  text: string;
-  color: string;
-} {
-  switch (confirmation) {
-    case "in_the_bank":
-      return { text: "In the bank", color: "#10b981" };
-    case "seen_by_gateway":
-      return { text: "Seen by gateway", color: "#f59e0b" };
-    case "screenshot_only":
-      return { text: "Screenshot only", color: "#ef4444" };
-    default:
-      return { text: "Unpaid", color: "#6b7280" };
-  }
+function statusColor(displayStatus: string): string {
+  if (displayStatus.startsWith("Paid")) return "#10b981";
+  if (displayStatus.startsWith("Being checked")) return "#f59e0b";
+  return "#6b7280";
 }
 
 export default function StudentDetail({ data }: { data: StudentDetailData }) {
@@ -164,9 +155,7 @@ export default function StudentDetail({ data }: { data: StudentDetailData }) {
         INSTALLMENTS
       </div>
       {data.installments.map((inst) => {
-        const conf = confirmationLabel(
-          inst.status === "paid" ? inst.confirmation : null
-        );
+        const color = statusColor(inst.displayStatus);
         return (
           <div
             key={inst.number}
@@ -175,7 +164,7 @@ export default function StudentDetail({ data }: { data: StudentDetailData }) {
               backgroundColor: "#111827",
               borderRadius: "0.5rem",
               marginBottom: "0.5rem",
-              borderLeft: `3px solid ${conf.color}`,
+              borderLeft: `3px solid ${color}`,
             }}
           >
             <div
@@ -207,8 +196,8 @@ export default function StudentDetail({ data }: { data: StudentDetailData }) {
               <span style={{ color: "#6b7280", fontSize: "0.75rem" }}>
                 Due {inst.dueDate}
               </span>
-              <span style={{ color: conf.color, fontSize: "0.75rem" }}>
-                {conf.text}
+              <span style={{ color: color, fontSize: "0.75rem" }}>
+                {inst.displayStatus}
               </span>
             </div>
           </div>
