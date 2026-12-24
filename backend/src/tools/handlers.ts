@@ -277,6 +277,144 @@ export function searchByPayer(input: { payer_name: string }) {
   };
 }
 
+// =============================================================================
+// FIN-48: New student setup
+// =============================================================================
+
+interface SetupInput {
+  student_name: string;
+  course: string;
+  fee_amount: number;        // agreed fee in major units (e.g. 236000 for ₹236,000)
+  currency: string;          // e.g. "INR", "AED"
+  gst_rate: number;          // e.g. 18 for 18%, 0 for no GST
+  num_installments: number;  // e.g. 2
+  first_due_date: string;    // YYYY-MM-DD
+  payer_name: string;
+  payer_relationship: string; // e.g. "father", "mother", "company"
+  standard_fee?: number;     // if different from fee_amount, the standard course price
+}
+
+export function setupStudent(input: SetupInput) {
+  // Validation
+  const missing: string[] = [];
+  if (!input.student_name) missing.push("student_name");
+  if (!input.course) missing.push("course");
+  if (!input.fee_amount || input.fee_amount <= 0) missing.push("fee_amount");
+  if (!input.currency) missing.push("currency");
+  if (input.gst_rate === undefined || input.gst_rate === null) missing.push("gst_rate");
+  if (!input.num_installments || input.num_installments <= 0) missing.push("num_installments");
+  if (!input.first_due_date) missing.push("first_due_date");
+  if (!input.payer_name) missing.push("payer_name");
+  if (!input.payer_relationship) missing.push("payer_relationship");
+
+  if (missing.length > 0) {
+    return {
+      success: false,
+      message: `Missing required fields: ${missing.join(", ")}`,
+      missing,
+    };
+  }
+
+  // Calculate total with GST (all in paise)
+  const feeBasePaise = input.fee_amount * 100;
+  const gstPaise = Math.round(feeBasePaise * input.gst_rate / 100);
+  const totalPaise = feeBasePaise + gstPaise;
+  const installmentPaise = Math.round(totalPaise / input.num_installments);
+
+  // Determine if non-standard fee
+  const isStandardFee = !input.standard_fee || input.standard_fee === input.fee_amount;
+  const standardPaise = input.standard_fee ? (input.standard_fee * 100 + Math.round(input.standard_fee * 100 * input.gst_rate / 100)) : null;
+
+  // Run everything in a transaction
+  const result = db.transaction(() => {
+    // Create student
+    const studentResult = db.prepare(
+      "INSERT INTO students (name, course, status) VALUES (?, ?, 'active')"
+    ).run(input.student_name, input.course);
+    const studentId = studentResult.lastInsertRowid as number;
+
+    // Create fee plan
+    const feePlanResult = db.prepare(
+      `INSERT INTO fee_plans (student_id, course, total_paise, currency, gst_rate, is_standard_fee, standard_paise)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      studentId,
+      input.course,
+      totalPaise,
+      input.currency,
+      input.gst_rate,
+      isStandardFee ? 1 : 0,
+      isStandardFee ? null : standardPaise
+    );
+    const feePlanId = feePlanResult.lastInsertRowid as number;
+
+    // Create installments
+    const installments: Array<{ number: number; amount: string; dueDate: string }> = [];
+    for (let i = 0; i < input.num_installments; i++) {
+      const dueDate = new Date(input.first_due_date);
+      dueDate.setMonth(dueDate.getMonth() + i * 2); // 2 months apart
+      const dueDateStr = dueDate.toISOString().split("T")[0];
+      const amount = i === input.num_installments - 1
+        ? totalPaise - installmentPaise * (input.num_installments - 1) // last installment gets remainder
+        : installmentPaise;
+
+      db.prepare(
+        "INSERT INTO installments (fee_plan_id, number, amount_paise, due_date) VALUES (?, ?, ?, ?)"
+      ).run(feePlanId, i + 1, amount, dueDateStr);
+
+      installments.push({
+        number: i + 1,
+        amount: formatMoney(amount, input.currency),
+        dueDate: formatDate(dueDateStr),
+      });
+    }
+
+    // Create parent/payer
+    db.prepare(
+      "INSERT INTO parents (name, relationship, student_id, is_payer) VALUES (?, ?, ?, 1)"
+    ).run(input.payer_name, input.payer_relationship, studentId);
+
+    // Audit log
+    db.prepare(
+      "INSERT INTO audit_log (actor, action, details, source) VALUES ('hod', 'student_setup', ?, 'human')"
+    ).run(JSON.stringify({
+      student_id: studentId,
+      student_name: input.student_name,
+      course: input.course,
+      total_fee: formatMoney(totalPaise, input.currency),
+      payer: input.payer_name,
+    }));
+
+    return {
+      studentId,
+      feePlanId,
+      installments,
+    };
+  })();
+
+  return {
+    success: true,
+    student: {
+      id: result.studentId,
+      name: input.student_name,
+      course: input.course,
+    },
+    feePlan: {
+      totalFee: formatMoney(totalPaise, input.currency),
+      baseFee: formatMoney(feeBasePaise, input.currency),
+      gst: formatMoney(gstPaise, input.currency),
+      gstRate: `${input.gst_rate}%`,
+      isStandardFee,
+      standardFee: standardPaise ? formatMoney(standardPaise, input.currency) : null,
+    },
+    installments: result.installments,
+    payer: {
+      name: input.payer_name,
+      relationship: input.payer_relationship,
+    },
+  };
+}
+
 // Dispatch: given a tool name and input, run the right handler
 export function runTool(name: string, input: Record<string, unknown>): unknown {
   switch (name) {
@@ -290,6 +428,8 @@ export function runTool(name: string, input: Record<string, unknown>): unknown {
       return getUnmatchedPayments();
     case "search_by_payer":
       return searchByPayer(input as { payer_name: string });
+    case "setup_student":
+      return setupStudent(input as SetupInput);
     default:
       return { error: `Unknown tool: ${name}` };
   }

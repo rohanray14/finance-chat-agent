@@ -56,6 +56,9 @@ Good response:
 - If you cannot answer from the data, say so in forYou and set forFamily to null.
 - Never do arithmetic on amounts — the tool results already include totals.
 - For overdue lists: put the ranked list in forYou, set forFamily to null.
+- For new student setup: when the HOD gives student details, extract all required fields and call setup_student. If any field is missing, ask for it in forYou. After setup, show a summary in forYou and offer a welcome message in forFamily with the fee, due dates, and [payment link].
+- GST rules: India (INR) = 18%, UAE (AED) = 0%. The tool calculates GST automatically.
+- If the agreed fee differs from the standard course price, pass standard_fee so it's flagged as non-standard.
 - Respond ONLY with valid JSON. No text before or after.`;
 
 interface AgentResponse {
@@ -93,6 +96,7 @@ export async function chat(userMessage: string): Promise<AgentResponse> {
     get_overdue_families: "overdue_list",
     get_unmatched_payments: "payment_review",
     search_by_payer: "payer_detail",
+    setup_student: "student_setup",
   };
 
   // Keep looping while Claude wants to use tools

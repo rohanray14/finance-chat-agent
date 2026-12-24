@@ -1,6 +1,7 @@
 import StudentDetail from "./StudentDetail";
 import OverdueList from "./OverdueList";
 import PaymentReview from "./PaymentReview";
+import StudentSetup from "./StudentSetup";
 
 interface DetailPanelProps {
   panelType: string | null;
@@ -39,6 +40,8 @@ export default function DetailPanel({ panelType, panelData }: DetailPanelProps) 
       return <OverdueList data={data} />;
     case "payment_review":
       return <PaymentReview data={data} />;
+    case "student_setup":
+      return <StudentSetup data={data} />;
     default:
       return null;
   }
