@@ -92,3 +92,11 @@ INSERT INTO reminders (student_id, installment_id, tone, sent_by, created_at) VA
 -- Overdue note: Zara's father promised to pay
 INSERT INTO overdue_notes (student_id, note, promise_date, logged_by, created_at) VALUES
   (8, 'Spoke to Farhan Khan, he will pay by end of December', '2026-12-31', 'hod', '2026-12-10');
+
+-- FIN-14 test: Payment with reference ID (Omkar's second installment)
+INSERT INTO payments (id, amount_paise, currency, payer_name, source, confirmation, reference_id, installment_id, match_method, received_at) VALUES
+  (5, 11210000, 'INR', 'Rajat Agarwal', 'stripe', 'in_the_bank', 'student_3_installment_6', NULL, NULL, '2027-03-28');
+
+-- FIN-14 test: Known payer Rajat Agarwal for Omkar, exact amount, only student with this due
+INSERT INTO payments (id, amount_paise, currency, payer_name, source, confirmation, reference_id, installment_id, match_method, received_at) VALUES
+  (6, 11210000, 'INR', 'Rajat Agarwal', 'neft', 'in_the_bank', NULL, NULL, NULL, '2027-01-29');

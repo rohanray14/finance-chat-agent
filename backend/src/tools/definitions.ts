@@ -131,6 +131,31 @@ const tools: Anthropic.Tool[] = [
       required: ["student_id", "note"],
     },
   },
+  {
+    name: "run_auto_match",
+    description:
+      "Run automatic payment matching on all unmatched payments. Payments with a clear match (score >= 0.95) are matched automatically. Others go to the review queue. Returns how many were matched and how many need review. Use this when the HOD asks to run matching or check unmatched payments.",
+    input_schema: {
+      type: "object" as const,
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    name: "undo_match",
+    description:
+      "Undo an automatic payment match. Returns the payment to unmatched and the installment to unpaid. Use this when the HOD says a match is wrong.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        payment_id: {
+          type: "number",
+          description: "The payment ID to unmatch",
+        },
+      },
+      required: ["payment_id"],
+    },
+  },
 ];
 
 export default tools;

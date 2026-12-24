@@ -1,4 +1,5 @@
 import db from "../db/connection";
+import { runAutoMatch, undoMatch } from "../services/matching";
 
 // Format paise to display string: 13924000 → "₹139,240"
 function formatMoney(paise: number, currency: string): string {
@@ -398,7 +399,45 @@ export function runTool(name: string, input: Record<string, unknown>): unknown {
       return recordPromise(input as { student_id: number; note: string; promise_date: string });
     case "log_overdue_note":
       return logOverdueNote(input as { student_id: number; note: string });
+    case "run_auto_match":
+      return runAutoMatchHandler();
+    case "undo_match":
+      return undoMatch((input as { payment_id: number }).payment_id);
     default:
       return { error: `Unknown tool: ${name}` };
   }
+}
+
+function runAutoMatchHandler() {
+  const { matched, reviewQueue } = runAutoMatch();
+  const formatMoney2 = (paise: number, currency: string) => formatMoney(paise, currency);
+  return {
+    matched: matched.map((m) => ({
+      paymentId: m.paymentId,
+      amount: formatMoney2(m.amount_paise, m.currency),
+      payerName: m.payerName || "(no payer name)",
+      matchedTo: m.matchedTo ? {
+        studentName: m.matchedTo.studentName,
+        installmentNumber: m.matchedTo.installmentNumber,
+        reason: m.matchedTo.reason,
+        method: m.matchedTo.method,
+      } : null,
+    })),
+    reviewQueue: reviewQueue.map((r) => ({
+      paymentId: r.paymentId,
+      amount: formatMoney2(r.amount_paise, r.currency),
+      payerName: r.payerName || "(no payer name)",
+      rejectReason: r.rejectReason,
+      candidates: r.candidates.slice(0, 3).map((c) => ({
+        studentName: c.studentName,
+        installmentNumber: c.installmentNumber,
+        score: c.score,
+        reason: c.reason,
+      })),
+    })),
+    summary: {
+      autoMatched: matched.length,
+      needsReview: reviewQueue.length,
+    },
+  };
 }
