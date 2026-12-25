@@ -78,10 +78,28 @@ interface AgentResponse {
 }
 
 export async function chat(userMessage: string): Promise<AgentResponse> {
-  // Build the messages array with conversation history
-  const messages: Anthropic.MessageParam[] = [
-    { role: "user", content: userMessage },
-  ];
+  // Load recent conversation history so Claude has context
+  const history = db
+    .prepare(
+      "SELECT role, content FROM chat_messages ORDER BY created_at DESC LIMIT 20"
+    )
+    .all() as Array<{ role: string; content: string }>;
+
+  // Build messages: history (oldest first) + current message
+  const messages: Anthropic.MessageParam[] = [];
+  for (const msg of history.reverse()) {
+    const role = msg.role === "user" ? "user" : "assistant";
+    // Avoid consecutive same-role messages (Claude API requirement)
+    if (messages.length > 0 && messages[messages.length - 1].role === role) {
+      continue;
+    }
+    messages.push({ role, content: msg.content });
+  }
+  // Ensure the conversation starts with a user message
+  if (messages.length > 0 && messages[0].role !== "user") {
+    messages.shift();
+  }
+  messages.push({ role: "user", content: userMessage });
 
   // The tool-use loop
   let response = await client.messages.create({
