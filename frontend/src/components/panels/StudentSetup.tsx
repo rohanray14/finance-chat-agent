@@ -1,3 +1,13 @@
+const glyphs = {
+  check: "m5 12 4 4L19 6",
+  calendar: "M4 6h16v14H4zM8 4v4m8-4v4M4 10h16",
+  info: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-8h.01",
+};
+
+function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[name]} /></svg>;
+}
+
 interface Installment {
   number: number;
   amount: string;
@@ -20,131 +30,84 @@ interface StudentSetupData {
   payer?: { name: string; relationship: string };
 }
 
+function initials(name: string): string {
+  return name.split(" ").map(w => w[0]).join("").toUpperCase().slice(0, 2);
+}
+
 export default function StudentSetup({ data }: { data: StudentSetupData }) {
   if (!data.success) {
     return (
-      <div style={{ color: "#f59e0b", padding: "1rem" }}>
-        <h3 style={{ margin: "0 0 0.5rem", fontSize: "1rem" }}>Setup Incomplete</h3>
-        <p style={{ fontSize: "0.875rem", margin: 0 }}>{data.message}</p>
+      <div className="detail-note" style={{ color: "#72520b" }}>
+        <Icon name="info" size={17} />
+        <p>{data.message || "Setup incomplete"}</p>
       </div>
     );
   }
 
   return (
-    <div>
-      <h2 style={{ margin: "0 0 0.25rem", fontSize: "1.25rem", color: "#10b981" }}>
-        Student Setup Complete
-      </h2>
-      <span style={{ fontSize: "0.75rem", color: "#9ca3af" }}>
-        New student created
-      </span>
+    <>
+      <section className="student-card" aria-label="New student">
+        <div className="student-avatar" aria-hidden="true">{initials(data.student?.name || "")}</div>
+        <div>
+          <h3>{data.student?.name}</h3>
+          <p>{data.student?.course}</p>
+        </div>
+        <span className="status paid" style={{ marginLeft: "auto" }}>Created</span>
+      </section>
 
-      {/* Student info */}
-      <div
-        style={{
-          marginTop: "1rem",
-          padding: "0.75rem",
-          backgroundColor: "#111827",
-          borderRadius: "0.5rem",
-          borderLeft: "3px solid #10b981",
-        }}
-      >
-        <div style={{ color: "#e5e7eb", fontSize: "0.875rem", fontWeight: 600 }}>
-          {data.student?.name}
+      <section className="detail-section">
+        <div className="section-heading">
+          <h3>Fee plan</h3>
+          <span>{data.installments?.length} installments</span>
         </div>
-        <div style={{ color: "#9ca3af", fontSize: "0.75rem" }}>
-          {data.student?.course}
-        </div>
-      </div>
-
-      {/* Fee plan */}
-      <div
-        style={{
-          marginTop: "0.75rem",
-          padding: "0.75rem",
-          backgroundColor: "#111827",
-          borderRadius: "0.5rem",
-        }}
-      >
-        <div style={{ fontSize: "0.7rem", color: "#9ca3af", marginBottom: "0.5rem" }}>
-          FEE PLAN
-        </div>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.25rem" }}>
-          <span style={{ color: "#9ca3af", fontSize: "0.75rem" }}>Base fee</span>
-          <span style={{ color: "#e5e7eb", fontSize: "0.875rem" }}>{data.feePlan?.baseFee}</span>
-        </div>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.25rem" }}>
-          <span style={{ color: "#9ca3af", fontSize: "0.75rem" }}>GST ({data.feePlan?.gstRate})</span>
-          <span style={{ color: "#e5e7eb", fontSize: "0.875rem" }}>{data.feePlan?.gst}</span>
-        </div>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            paddingTop: "0.25rem",
-            borderTop: "1px solid #374151",
-            marginTop: "0.25rem",
-          }}
-        >
-          <span style={{ color: "#e5e7eb", fontSize: "0.75rem", fontWeight: 600 }}>Total</span>
-          <span style={{ color: "#e5e7eb", fontSize: "0.875rem", fontWeight: 600 }}>
-            {data.feePlan?.totalFee}
-          </span>
-        </div>
+        <dl className="plan-grid">
+          <div><dt>Base fee</dt><dd>{data.feePlan?.baseFee}</dd></div>
+          <div><dt>GST ({data.feePlan?.gstRate})</dt><dd>{data.feePlan?.gst}</dd></div>
+          <div><dt>Total</dt><dd>{data.feePlan?.totalFee}</dd></div>
+        </dl>
         {!data.feePlan?.isStandardFee && data.feePlan?.standardFee && (
-          <div style={{ marginTop: "0.4rem", color: "#f59e0b", fontSize: "0.7rem" }}>
-            Non-standard fee — standard is {data.feePlan.standardFee}
+          <div className="detail-note" style={{ color: "#72520b" }}>
+            <Icon name="info" size={17} />
+            <p>Non-standard fee — standard is {data.feePlan.standardFee}</p>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Installments */}
-      <div style={{ marginTop: "0.75rem" }}>
-        <div style={{ fontSize: "0.7rem", color: "#9ca3af", marginBottom: "0.5rem" }}>
-          INSTALLMENTS
+      <section className="detail-section">
+        <div className="section-heading">
+          <h3>Installments</h3>
+          <span>{data.installments?.length} payments</span>
         </div>
-        {data.installments?.map((inst) => (
-          <div
-            key={inst.number}
-            style={{
-              padding: "0.5rem 0.75rem",
-              backgroundColor: "#111827",
-              borderRadius: "0.5rem",
-              marginBottom: "0.4rem",
-              display: "flex",
-              justifyContent: "space-between",
-            }}
-          >
-            <div>
-              <span style={{ color: "#e5e7eb", fontSize: "0.8rem" }}>
-                Payment {inst.number}
+        <ol className="installments">
+          {data.installments?.map(inst => (
+            <li key={inst.number}>
+              <span className="installment-icon unpaid" aria-hidden="true">
+                <Icon name="calendar" size={18} />
               </span>
-              <span style={{ color: "#6b7280", fontSize: "0.7rem", marginLeft: "0.5rem" }}>
-                Due {inst.dueDate}
-              </span>
-            </div>
-            <span style={{ color: "#e5e7eb", fontSize: "0.8rem", fontWeight: 600 }}>
-              {inst.amount}
-            </span>
-          </div>
-        ))}
-      </div>
+              <div className="installment-title">
+                <strong>Payment {inst.number}</strong>
+                <span>Due {inst.dueDate}</span>
+              </div>
+              <div className="installment-value">
+                <strong>{inst.amount}</strong>
+                <span className="status unpaid">Unpaid</span>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-      {/* Payer */}
-      <div
-        style={{
-          marginTop: "0.75rem",
-          padding: "0.5rem 0.75rem",
-          backgroundColor: "#111827",
-          borderRadius: "0.5rem",
-          fontSize: "0.8rem",
-        }}
-      >
-        <span style={{ color: "#9ca3af" }}>Payer: </span>
-        <span style={{ color: "#e5e7eb" }}>
-          {data.payer?.name} ({data.payer?.relationship})
-        </span>
-      </div>
-    </div>
+      {data.payer && (
+        <section className="student-card" style={{ marginTop: "16px" }}>
+          <div className="student-avatar" aria-hidden="true" style={{ width: "36px", height: "36px", fontSize: "14px" }}>
+            {initials(data.payer.name)}
+          </div>
+          <div>
+            <h3 style={{ fontSize: "15px" }}>{data.payer.name}</h3>
+            <p>{data.payer.relationship}</p>
+          </div>
+        </section>
+      )}
+    </>
   );
 }

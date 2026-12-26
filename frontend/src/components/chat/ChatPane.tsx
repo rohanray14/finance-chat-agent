@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import type { FormEvent } from "react";
 import MessageBubble from "./MessageBubble";
 
 interface Message {
@@ -11,6 +12,17 @@ interface Message {
 
 const API_URL = "http://localhost:3001/api/chat";
 
+const glyphs = {
+  spark: "M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2z",
+  lock: "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3",
+  send: "M3 11l18-8-8 18-2-8-8-2zM11 13l5-5",
+  info: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-8h.01",
+};
+
+function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[name]} /></svg>;
+}
+
 interface ChatPaneProps {
   onPanelUpdate: (panelType: string | null, panelData: string | null) => void;
 }
@@ -21,7 +33,6 @@ export default function ChatPane({ onPanelUpdate }: ChatPaneProps) {
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Load chat history on mount
   useEffect(() => {
     fetch(`${API_URL}/history`)
       .then((res) => res.json())
@@ -29,7 +40,6 @@ export default function ChatPane({ onPanelUpdate }: ChatPaneProps) {
       .catch(() => console.error("Failed to load chat history"));
   }, []);
 
-  // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
@@ -38,7 +48,6 @@ export default function ChatPane({ onPanelUpdate }: ChatPaneProps) {
     const trimmed = input.trim();
     if (!trimmed || loading) return;
 
-    // Optimistically add the user's message to the UI
     const userMessage: Message = {
       id: Date.now(),
       role: "user",
@@ -66,8 +75,6 @@ export default function ChatPane({ onPanelUpdate }: ChatPaneProps) {
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, agentMessage]);
-
-      // Update the detail panel
       onPanelUpdate(data.panelType, data.panelData);
     } catch {
       const errorMessage: Message = {
@@ -83,54 +90,25 @@ export default function ChatPane({ onPanelUpdate }: ChatPaneProps) {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
-  };
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    handleSend();
+  }
+
+  const today = new Date();
+  const dateLabel = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }).format(today);
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        height: "100%",
-        backgroundColor: "#111827",
-      }}
-    >
-      {/* Header */}
-      <div
-        style={{
-          padding: "0.75rem 1rem",
-          backgroundColor: "#1f2937",
-          borderBottom: "1px solid #374151",
-        }}
-      >
-        <h2 style={{ margin: 0, fontSize: "1rem", color: "#e5e7eb" }}>
-          Finance Desk
-        </h2>
-        <span style={{ fontSize: "0.75rem", color: "#6b7280" }}>
-          AI Finance Agent
-        </span>
+    <>
+      <div className="pane-heading">
+        <span className="pane-icon agent-icon"><Icon name="spark" size={21} /></span>
+        <div><h2 id="chat-title">Finance agent</h2><p>Internal conversation</p></div>
+        <span className="private-label"><Icon name="lock" size={15} /> Private</span>
       </div>
-
-      {/* Messages */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: "auto",
-          padding: "1rem",
-        }}
-      >
+      <div className="thread" role="log" aria-label="Finance conversation">
+        <div className="thread-date"><span />Today, {dateLabel}<span /></div>
         {messages.length === 0 && (
-          <div
-            style={{
-              textAlign: "center",
-              color: "#6b7280",
-              marginTop: "2rem",
-            }}
-          >
+          <div style={{ textAlign: "center", color: "var(--muted)", marginTop: "2rem" }}>
             Ask a question about payments, families, or students.
           </div>
         )}
@@ -144,58 +122,30 @@ export default function ChatPane({ onPanelUpdate }: ChatPaneProps) {
           />
         ))}
         {loading && (
-          <div style={{ color: "#6b7280", fontSize: "0.875rem", padding: "0.5rem" }}>
-            Thinking...
-          </div>
+          <article className="message agent">
+            <span className="chat-avatar"><Icon name="spark" size={16} /></span>
+            <div className="bubble">
+              <p style={{ color: "var(--muted)" }}>Thinking...</p>
+            </div>
+          </article>
         )}
         <div ref={messagesEndRef} />
       </div>
-
-      {/* Input */}
-      <div
-        style={{
-          padding: "0.75rem 1rem",
-          backgroundColor: "#1f2937",
-          borderTop: "1px solid #374151",
-          display: "flex",
-          gap: "0.5rem",
-        }}
-      >
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Ask a question..."
-          disabled={loading}
-          style={{
-            flex: 1,
-            padding: "0.6rem 1rem",
-            borderRadius: "1.5rem",
-            border: "1px solid #374151",
-            backgroundColor: "#111827",
-            color: "#e5e7eb",
-            fontSize: "0.875rem",
-            outline: "none",
-          }}
-        />
-        <button
-          onClick={handleSend}
-          disabled={loading || !input.trim()}
-          style={{
-            padding: "0.6rem 1.25rem",
-            borderRadius: "1.5rem",
-            border: "none",
-            backgroundColor: "#10b981",
-            color: "white",
-            fontSize: "0.875rem",
-            cursor: loading || !input.trim() ? "default" : "pointer",
-            opacity: loading || !input.trim() ? 0.5 : 1,
-          }}
-        >
-          Send
-        </button>
+      <div className="composer-area">
+        <form className="composer" onSubmit={submit}>
+          <input
+            aria-label="Ask the finance agent"
+            placeholder="Ask about student fees, payments, overdue families..."
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            disabled={loading}
+          />
+          <button type="submit" aria-label="Send question" disabled={!input.trim() || loading}>
+            <Icon name="send" size={19} />
+          </button>
+        </form>
+        <p><Icon name="info" size={15} /> Responses use real data from the school database.</p>
       </div>
-    </div>
+    </>
   );
 }

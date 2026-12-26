@@ -1,3 +1,12 @@
+const glyphs = {
+  info: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-8h.01",
+  check: "m5 12 4 4L19 6",
+};
+
+function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[name]} /></svg>;
+}
+
 interface Suggestion {
   studentName: string;
   studentId: number;
@@ -19,7 +28,6 @@ interface ReviewPayment {
   otherCandidates: Suggestion[];
 }
 
-// Legacy format from get_unmatched_payments
 interface LegacyPayment {
   id: number;
   amount: string;
@@ -39,132 +47,72 @@ function isReviewPayment(p: ReviewPayment | LegacyPayment): p is ReviewPayment {
 
 function sourceLabel(source: string): string {
   const labels: Record<string, string> = {
-    neft: "NEFT",
-    stripe: "Stripe",
-    razorpay: "Razorpay",
-    payglocal: "PayGlocal",
-    cash: "Cash",
-    screenshot: "Screenshot",
+    neft: "NEFT", stripe: "Stripe", razorpay: "Razorpay",
+    payglocal: "PayGlocal", cash: "Cash", screenshot: "Screenshot",
   };
   return labels[source] || source;
 }
 
-function scoreColor(score: number): string {
-  if (score >= 0.7) return "#f59e0b";
-  if (score >= 0.4) return "#fb923c";
-  return "#6b7280";
+function scoreClass(score: number): string {
+  if (score >= 0.7) return "checking";
+  if (score >= 0.4) return "checking";
+  return "unpaid";
 }
 
 export default function PaymentReview({ data }: { data: PaymentReviewData }) {
   if (!data.found || data.payments.length === 0) {
-    return (
-      <div style={{ color: "#6b7280", textAlign: "center", marginTop: "2rem" }}>
-        No payments to review
-      </div>
-    );
+    return <p style={{ color: "var(--muted)", textAlign: "center", marginTop: "2rem" }}>No payments to review</p>;
   }
 
   return (
-    <div>
-      <h2 style={{ margin: "0 0 0.25rem", fontSize: "1.25rem", color: "#e5e7eb" }}>
-        Payments to Review
-      </h2>
-      <span style={{ fontSize: "0.75rem", color: "#9ca3af" }}>
-        {data.payments.length} unmatched{" "}
-        {data.payments.length === 1 ? "payment" : "payments"}
-      </span>
+    <>
+      <div style={{ marginBottom: "12px" }}>
+        <span style={{ color: "var(--muted)" }}>
+          {data.payments.length} unmatched {data.payments.length === 1 ? "payment" : "payments"}
+        </span>
+      </div>
 
-      <div style={{ marginTop: "1rem" }}>
+      <ol className="installments">
         {data.payments.map((payment, i) => {
           const isNew = isReviewPayment(payment);
           return (
-            <div
-              key={isNew ? payment.paymentId : (payment as LegacyPayment).id}
-              style={{
-                padding: "0.75rem",
-                backgroundColor: "#111827",
-                borderRadius: "0.5rem",
-                marginBottom: "0.75rem",
-                borderLeft: "3px solid #8b5cf6",
-              }}
-            >
-              {/* Header: payer + amount */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginBottom: "0.25rem",
-                }}
-              >
-                <span style={{ color: "#e5e7eb", fontSize: "0.875rem" }}>
-                  {payment.payerName}
-                </span>
-                <span
-                  style={{
-                    color: "#e5e7eb",
-                    fontSize: "0.875rem",
-                    fontWeight: 600,
-                  }}
-                >
-                  {payment.amount}
-                </span>
+            <li key={isNew ? payment.paymentId : (payment as LegacyPayment).id} style={{ display: "block", padding: "12px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
+                <strong>{payment.payerName}</strong>
+                <strong>{payment.amount}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px", color: "var(--muted)" }}>
+                <span>{sourceLabel(payment.source)} · {payment.receivedAt}</span>
+                <span className="status checking">{payment.confirmation.replace(/_/g, " ")}</span>
               </div>
 
-              {/* Source + date */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                <span style={{ color: "#6b7280", fontSize: "0.75rem" }}>
-                  {sourceLabel(payment.source)} — {payment.receivedAt}
-                </span>
-                <span style={{ color: "#8b5cf6", fontSize: "0.75rem" }}>
-                  {payment.confirmation.replace(/_/g, " ")}
-                </span>
-              </div>
-
-              {/* Suggestion (new format only) */}
               {isNew && payment.suggestion && (
-                <div
-                  style={{
-                    padding: "0.5rem",
-                    backgroundColor: "#1f2937",
-                    borderRadius: "0.25rem",
-                    marginBottom: "0.4rem",
-                  }}
-                >
-                  <div style={{ fontSize: "0.7rem", color: "#9ca3af", marginBottom: "0.25rem" }}>
-                    SUGGESTED MATCH
-                  </div>
-                  <div style={{ fontSize: "0.8rem", color: "#e5e7eb" }}>
-                    {payment.suggestion.studentName} — Payment {payment.suggestion.installmentNumber}
-                  </div>
-                  <div style={{ fontSize: "0.7rem", color: scoreColor(payment.suggestion.score), marginTop: "0.15rem" }}>
-                    {payment.suggestion.reason}
+                <div className="student-card" style={{ marginBottom: "6px" }}>
+                  <span className={`installment-icon ${scoreClass(payment.suggestion.score)}`} style={{ width: "28px", height: "28px" }}>
+                    <Icon name="check" size={15} />
+                  </span>
+                  <div>
+                    <strong>{payment.suggestion.studentName} — Payment {payment.suggestion.installmentNumber}</strong>
+                    <p style={{ margin: 0, fontSize: "13px" }}>{payment.suggestion.reason}</p>
                   </div>
                 </div>
               )}
 
-              {/* Other candidates */}
               {isNew && payment.otherCandidates.length > 0 && (
-                <div style={{ fontSize: "0.65rem", color: "#6b7280", marginTop: "0.25rem" }}>
-                  Also possible: {payment.otherCandidates.map((c) => c.studentName).join(", ")}
+                <div style={{ fontSize: "13px", color: "var(--muted)", marginTop: "4px" }}>
+                  Also possible: {payment.otherCandidates.map(c => c.studentName).join(", ")}
                 </div>
               )}
 
-              {/* Reject reason */}
               {isNew && payment.rejectReason && !payment.suggestion && (
-                <div style={{ fontSize: "0.7rem", color: "#f59e0b", marginTop: "0.25rem" }}>
-                  {payment.rejectReason}
+                <div style={{ fontSize: "13px", color: "#72520b", marginTop: "4px" }}>
+                  <Icon name="info" size={14} /> {payment.rejectReason}
                 </div>
               )}
-            </div>
+            </li>
           );
         })}
-      </div>
-    </div>
+      </ol>
+    </>
   );
 }

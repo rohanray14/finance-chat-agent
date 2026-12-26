@@ -1,3 +1,14 @@
+const glyphs = {
+  check: "m5 12 4 4L19 6",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2",
+  calendar: "M4 6h16v14H4zM8 4v4m8-4v4M4 10h16",
+  info: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-8h.01",
+};
+
+function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[name]} /></svg>;
+}
+
 interface Installment {
   number: number;
   amount: string;
@@ -25,184 +36,99 @@ interface StudentDetailData {
   };
 }
 
-function statusColor(displayStatus: string): string {
-  if (displayStatus.startsWith("Paid")) return "#10b981";
-  if (displayStatus.startsWith("Being checked")) return "#f59e0b";
-  return "#6b7280";
+function statusClass(displayStatus: string): string {
+  if (displayStatus.startsWith("Paid")) return "paid";
+  if (displayStatus.startsWith("Being checked")) return "checking";
+  return "unpaid";
+}
+
+function statusIcon(displayStatus: string): keyof typeof glyphs {
+  if (displayStatus.startsWith("Paid")) return "check";
+  if (displayStatus.startsWith("Being checked")) return "clock";
+  return "calendar";
+}
+
+function initials(name: string): string {
+  return name.split(" ").map(w => w[0]).join("").toUpperCase().slice(0, 2);
 }
 
 export default function StudentDetail({ data }: { data: StudentDetailData }) {
   if (!data.found) return null;
 
-  return (
-    <div>
-      {/* Student header */}
-      <div style={{ marginBottom: "1.5rem" }}>
-        <h2 style={{ margin: 0, fontSize: "1.25rem", color: "#e5e7eb" }}>
-          {data.student.name}
-        </h2>
-        <span style={{ fontSize: "0.875rem", color: "#9ca3af" }}>
-          {data.student.course}
-        </span>
-      </div>
+  const paidCount = data.installments.filter(i => i.status === "paid").length;
+  const totalCount = data.installments.length;
 
-      {/* Fee plan summary */}
-      <div
-        style={{
-          padding: "0.75rem",
-          backgroundColor: "#111827",
-          borderRadius: "0.5rem",
-          marginBottom: "1rem",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            marginBottom: "0.5rem",
-          }}
-        >
-          <span style={{ color: "#9ca3af", fontSize: "0.75rem" }}>
-            Total fee
-          </span>
-          <span style={{ color: "#e5e7eb", fontSize: "0.875rem" }}>
-            {data.feePlan.totalFee}
-          </span>
+  return (
+    <>
+      <section className="student-card" aria-label="Student profile">
+        <div className="student-avatar" aria-hidden="true">{initials(data.student.name)}</div>
+        <div>
+          <h3>{data.student.name}</h3>
+          <p>{data.student.course}</p>
         </div>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            marginBottom: "0.5rem",
-          }}
-        >
-          <span style={{ color: "#9ca3af", fontSize: "0.75rem" }}>GST</span>
-          <span style={{ color: "#e5e7eb", fontSize: "0.875rem" }}>
-            {data.feePlan.gstRate}
-          </span>
+      </section>
+
+      <section className="detail-section">
+        <div className="section-heading">
+          <h3>Fee plan</h3>
+          <span>{totalCount} installments · {data.feePlan.currency}</span>
         </div>
+        <dl className="plan-grid">
+          <div><dt>Total fees</dt><dd>{data.feePlan.totalFee}</dd></div>
+          <div><dt>Paid</dt><dd>{data.summary.totalPaid}</dd></div>
+          <div><dt>Owed</dt><dd>{data.summary.totalOwed}</dd></div>
+        </dl>
+        <div className="progress-meta">
+          <span>Payment progress</span>
+          <strong>{paidCount}/{totalCount} paid</strong>
+        </div>
+        <progress aria-label="Fees paid" max={totalCount} value={paidCount} />
         {!data.feePlan.isStandardFee && data.feePlan.standardFee && (
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              marginBottom: "0.5rem",
-            }}
-          >
-            <span style={{ color: "#f59e0b", fontSize: "0.75rem" }}>
-              Standard fee
-            </span>
-            <span style={{ color: "#f59e0b", fontSize: "0.875rem" }}>
-              {data.feePlan.standardFee}
-            </span>
+          <div className="detail-note" style={{ color: "#72520b" }}>
+            <Icon name="info" size={17} />
+            <p>Non-standard fee — standard is {data.feePlan.standardFee}</p>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Summary bar */}
-      <div
-        style={{
-          display: "flex",
-          gap: "0.5rem",
-          marginBottom: "1rem",
-        }}
-      >
-        <div
-          style={{
-            flex: 1,
-            padding: "0.5rem",
-            backgroundColor: "#064e3b",
-            borderRadius: "0.5rem",
-            textAlign: "center",
-          }}
-        >
-          <div style={{ fontSize: "0.65rem", color: "#6ee7b7" }}>Paid</div>
-          <div style={{ fontSize: "1rem", color: "#e5e7eb", fontWeight: 600 }}>
-            {data.summary.totalPaid}
-          </div>
+      <section className="detail-section">
+        <div className="section-heading">
+          <h3>Installments</h3>
+          <span>{totalCount} payments</span>
         </div>
-        <div
-          style={{
-            flex: 1,
-            padding: "0.5rem",
-            backgroundColor: "#7f1d1d",
-            borderRadius: "0.5rem",
-            textAlign: "center",
-          }}
-        >
-          <div style={{ fontSize: "0.65rem", color: "#fca5a5" }}>Owed</div>
-          <div style={{ fontSize: "1rem", color: "#e5e7eb", fontWeight: 600 }}>
-            {data.summary.totalOwed}
-          </div>
-        </div>
-      </div>
+        <ol className="installments">
+          {data.installments.map(inst => {
+            const cls = statusClass(inst.displayStatus);
+            return (
+              <li key={inst.number}>
+                <span className={`installment-icon ${cls}`} aria-hidden="true">
+                  <Icon name={statusIcon(inst.displayStatus)} size={18} />
+                </span>
+                <div className="installment-title">
+                  <strong>Payment {inst.number}</strong>
+                  <span>Due {inst.dueDate}</span>
+                </div>
+                <div className="installment-value">
+                  <strong>{inst.amount}</strong>
+                  <span className={`status ${cls}`}>{inst.displayStatus}</span>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
 
-      {/* Next due date */}
       {data.summary.nextDueDate && (
-        <div
-          style={{
-            fontSize: "0.8rem",
-            color: "#9ca3af",
-            marginBottom: "1rem",
-          }}
-        >
-          Next due: {data.summary.nextDueDate}
+        <div className="detail-note">
+          <Icon name="info" size={17} />
+          <p>Next payment due {data.summary.nextDueDate}</p>
         </div>
       )}
 
-      {/* Installments */}
-      <div style={{ fontSize: "0.75rem", color: "#9ca3af", marginBottom: "0.5rem" }}>
-        INSTALLMENTS
+      <div className="detail-note">
+        <Icon name="info" size={17} />
+        <p>Only payments confirmed in the bank count toward payment progress.</p>
       </div>
-      {data.installments.map((inst) => {
-        const color = statusColor(inst.displayStatus);
-        return (
-          <div
-            key={inst.number}
-            style={{
-              padding: "0.75rem",
-              backgroundColor: "#111827",
-              borderRadius: "0.5rem",
-              marginBottom: "0.5rem",
-              borderLeft: `3px solid ${color}`,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                marginBottom: "0.25rem",
-              }}
-            >
-              <span style={{ color: "#e5e7eb", fontSize: "0.875rem" }}>
-                Payment {inst.number}
-              </span>
-              <span
-                style={{
-                  color: "#e5e7eb",
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
-                }}
-              >
-                {inst.amount}
-              </span>
-            </div>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-              }}
-            >
-              <span style={{ color: "#6b7280", fontSize: "0.75rem" }}>
-                Due {inst.dueDate}
-              </span>
-              <span style={{ color: color, fontSize: "0.75rem" }}>
-                {inst.displayStatus}
-              </span>
-            </div>
-          </div>
-        );
-      })}
-    </div>
+    </>
   );
 }

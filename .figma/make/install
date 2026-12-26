@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+npm ci
+npm ci --prefix backend
+exec npm ci --prefix frontend

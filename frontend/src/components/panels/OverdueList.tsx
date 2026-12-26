@@ -1,3 +1,12 @@
+const glyphs = {
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2",
+  info: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-8h.01",
+};
+
+function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[name]} /></svg>;
+}
+
 interface OverdueFamily {
   studentId: number;
   studentName: string;
@@ -19,32 +28,22 @@ interface OverdueListData {
   families: OverdueFamily[];
 }
 
-function urgencyColor(days: number): string {
-  if (days > 30) return "#ef4444";
-  if (days > 14) return "#f59e0b";
-  return "#fb923c";
+function toneClass(tone: string): string {
+  switch (tone) {
+    case "gentle": return "paid";
+    case "firm": return "checking";
+    case "escalation": return "unpaid";
+    default: return "";
+  }
 }
 
-function toneLabel(tone: string): { text: string; color: string } {
-  switch (tone) {
-    case "gentle":
-      return { text: "Gentle", color: "#10b981" };
-    case "firm":
-      return { text: "Firm", color: "#f59e0b" };
-    case "escalation":
-      return { text: "Escalation", color: "#ef4444" };
-    default:
-      return { text: tone, color: "#6b7280" };
-  }
+function toneLabel(tone: string): string {
+  return tone.charAt(0).toUpperCase() + tone.slice(1);
 }
 
 export default function OverdueList({ data }: { data: OverdueListData }) {
   if (!data.found || data.families.length === 0) {
-    return (
-      <div style={{ color: "#6b7280", textAlign: "center", marginTop: "2rem" }}>
-        No overdue families
-      </div>
-    );
+    return <p style={{ color: "var(--muted)", textAlign: "center", marginTop: "2rem" }}>No overdue families</p>;
   }
 
   const handleMarkSent = async (studentId: number, installmentId: number) => {
@@ -60,134 +59,54 @@ export default function OverdueList({ data }: { data: OverdueListData }) {
   };
 
   return (
-    <div>
-      <h2 style={{ margin: "0 0 0.25rem", fontSize: "1.25rem", color: "#e5e7eb" }}>
-        Overdue Families
-      </h2>
-      <span style={{ fontSize: "0.75rem", color: "#9ca3af" }}>
-        {data.families.length} {data.families.length === 1 ? "family" : "families"} overdue
-      </span>
-
-      <div style={{ marginTop: "1rem" }}>
-        {data.families.map((family, i) => {
-          const tone = toneLabel(family.suggestedTone);
-          return (
-            <div
-              key={i}
-              style={{
-                padding: "0.75rem",
-                backgroundColor: "#111827",
-                borderRadius: "0.5rem",
-                marginBottom: "0.5rem",
-                borderLeft: `3px solid ${urgencyColor(family.daysOverdue)}`,
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginBottom: "0.25rem",
-                }}
-              >
-                <span style={{ color: "#e5e7eb", fontSize: "0.875rem" }}>
-                  {family.studentName}
-                </span>
-                <span
-                  style={{
-                    color: "#e5e7eb",
-                    fontSize: "0.875rem",
-                    fontWeight: 600,
-                  }}
-                >
-                  {family.amountOwed}
-                </span>
-              </div>
-              <div style={{ color: "#9ca3af", fontSize: "0.75rem", marginBottom: "0.25rem" }}>
-                {family.course}
-                {family.parentName && ` — ${family.parentName}`}
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginBottom: "0.25rem",
-                }}
-              >
-                <span style={{ color: "#6b7280", fontSize: "0.75rem" }}>
-                  Due {family.dueDate}
-                </span>
-                <span
-                  style={{
-                    color: urgencyColor(family.daysOverdue),
-                    fontSize: "0.75rem",
-                    fontWeight: 600,
-                  }}
-                >
-                  {family.daysOverdue} days late
-                </span>
-              </div>
-
-              {/* Reminder info row */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginTop: "0.5rem",
-                  paddingTop: "0.5rem",
-                  borderTop: "1px solid #1f2937",
-                }}
-              >
-                <div style={{ fontSize: "0.7rem", color: "#6b7280" }}>
-                  {family.reminderCount > 0
-                    ? `${family.reminderCount} reminder${family.reminderCount > 1 ? "s" : ""}, last ${family.lastReminderDate}`
-                    : "No reminders sent"}
-                  <span
-                    style={{
-                      marginLeft: "0.5rem",
-                      color: tone.color,
-                      fontWeight: 600,
-                    }}
-                  >
-                    {tone.text}
-                  </span>
-                </div>
-                <button
-                  onClick={() => handleMarkSent(family.studentId, family.installmentId)}
-                  style={{
-                    padding: "0.25rem 0.5rem",
-                    fontSize: "0.65rem",
-                    borderRadius: "0.25rem",
-                    border: "1px solid #374151",
-                    backgroundColor: "#1f2937",
-                    color: "#9ca3af",
-                    cursor: "pointer",
-                  }}
-                >
-                  Mark sent
-                </button>
-              </div>
-
-              {/* Latest note */}
-              {family.latestNote && (
-                <div
-                  style={{
-                    marginTop: "0.4rem",
-                    padding: "0.3rem 0.5rem",
-                    backgroundColor: "#1f2937",
-                    borderRadius: "0.25rem",
-                    fontSize: "0.7rem",
-                    color: "#9ca3af",
-                    fontStyle: "italic",
-                  }}
-                >
-                  {family.latestNote}
-                </div>
-              )}
-            </div>
-          );
-        })}
+    <>
+      <div style={{ marginBottom: "12px" }}>
+        <span style={{ color: "var(--muted)" }}>
+          {data.families.length} {data.families.length === 1 ? "family" : "families"} with overdue payments
+        </span>
       </div>
-    </div>
+
+      <ol className="installments">
+        {data.families.map((family, i) => (
+          <li key={i} style={{ display: "block", padding: "12px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+              <div>
+                <strong>{family.studentName}</strong>
+                <span style={{ color: "var(--muted)", marginLeft: "8px" }}>{family.course}</span>
+              </div>
+              <strong>{family.amountOwed}</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+              <span style={{ color: "var(--muted)" }}>
+                Due {family.dueDate}
+                {family.parentName && ` · ${family.parentName}`}
+              </span>
+              <span className={`status unpaid`}>{family.daysOverdue} days late</span>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "var(--muted)" }}>
+                <Icon name="clock" size={15} />
+                {family.reminderCount > 0
+                  ? `${family.reminderCount} reminder${family.reminderCount > 1 ? "s" : ""}, last ${family.lastReminderDate}`
+                  : "No reminders sent"}
+                <span className={`status ${toneClass(family.suggestedTone)}`}>{toneLabel(family.suggestedTone)}</span>
+              </div>
+              <button
+                onClick={() => handleMarkSent(family.studentId, family.installmentId)}
+                className="copy-button"
+                style={{ minHeight: "32px", fontSize: "12px", padding: "0 8px" }}
+              >
+                Mark sent
+              </button>
+            </div>
+            {family.latestNote && (
+              <div style={{ marginTop: "8px", padding: "8px", background: "var(--pale)", borderRadius: "8px", fontSize: "13px", color: "var(--muted)", fontStyle: "italic" }}>
+                <Icon name="info" size={14} /> {family.latestNote}
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
