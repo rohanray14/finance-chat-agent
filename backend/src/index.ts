@@ -39,6 +39,37 @@ app.post("/api/overdue/mark-sent", (req, res) => {
   res.json(result);
 });
 
+// Confirm a payment match (called from the review panel)
+app.post("/api/payments/confirm", (req, res) => {
+  const { payment_id, installment_id } = req.body;
+  if (!payment_id || !installment_id) {
+    res.status(400).json({ error: "payment_id and installment_id required" });
+    return;
+  }
+  const { confirmMatch } = require("./tools/handlers");
+  const result = confirmMatch({ payment_id, installment_id });
+  res.json(result);
+});
+
+// Escalate a payment to finance (called from the review panel)
+app.post("/api/payments/escalate", (req, res) => {
+  const { payment_id, note } = req.body;
+  if (!payment_id) {
+    res.status(400).json({ error: "payment_id required" });
+    return;
+  }
+  const { escalateToFinance } = require("./tools/handlers");
+  const result = escalateToFinance({ payment_id, note: note || "Escalated from review panel" });
+  res.json(result);
+});
+
+// Get the review queue (called to refresh the panel after actions)
+app.get("/api/payments/review", (_req, res) => {
+  const { getReviewQueue } = require("./tools/handlers");
+  const result = getReviewQueue();
+  res.json(result);
+});
+
 app.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`);
 });

@@ -14,9 +14,10 @@ function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number })
 interface DetailPanelProps {
   panelType: string | null;
   panelData: string | null;
+  onPanelUpdate: (type: string | null, data: string | null) => void;
 }
 
-export default function DetailPanel({ panelType, panelData }: DetailPanelProps) {
+export default function DetailPanel({ panelType, panelData, onPanelUpdate }: DetailPanelProps) {
   if (!panelType || !panelData) {
     return (
       <>
@@ -38,6 +39,16 @@ export default function DetailPanel({ panelType, panelData }: DetailPanelProps) 
     return null;
   }
 
+  const refreshReviewQueue = async () => {
+    try {
+      const res = await fetch("http://localhost:3001/api/payments/review");
+      const newData = await res.json();
+      onPanelUpdate("payment_review", JSON.stringify(newData));
+    } catch {
+      console.error("Failed to refresh review queue");
+    }
+  };
+
   const panelContent = (() => {
     switch (panelType) {
       case "student_detail":
@@ -45,7 +56,7 @@ export default function DetailPanel({ panelType, panelData }: DetailPanelProps) 
       case "overdue_list":
         return <OverdueList data={data} />;
       case "payment_review":
-        return <PaymentReview data={data} />;
+        return <PaymentReview data={data} onRefresh={refreshReviewQueue} />;
       case "student_setup":
         return <StudentSetup data={data} />;
       default:

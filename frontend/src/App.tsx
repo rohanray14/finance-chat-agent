@@ -57,7 +57,7 @@ export default function App() {
             <ChatPane onPanelUpdate={handlePanelUpdate} />
           </section>
           <section className="pane details-pane" aria-labelledby="details-title">
-            <DetailPanel panelType={panelType} panelData={panelData} />
+            <DetailPanel panelType={panelType} panelData={panelData} onPanelUpdate={handlePanelUpdate} />
           </section>
         </div>
       </main>
