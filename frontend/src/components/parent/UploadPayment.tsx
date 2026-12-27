@@ -11,9 +11,9 @@ interface UploadPaymentProps {
 }
 
 interface UploadResult {
-  amount_extracted?: string;
-  verification_status?: string;
-  message?: string;
+  success: boolean;
+  payment: { amount: string; displayStatus: string };
+  analysis: { extractedAmount: string; summary: string } | null;
 }
 
 export default function UploadPayment({ token, studentId, installmentId, installmentLabel, onClose, onSuccess }: UploadPaymentProps) {
@@ -55,9 +55,8 @@ export default function UploadPayment({ token, studentId, installmentId, install
     try {
       const formData = new FormData();
       formData.append("screenshot", file);
-      formData.append("student_id", String(studentId));
       formData.append("installment_id", String(installmentId));
-      formData.append("method", method);
+      formData.append("payment_method", method);
       if (reference.trim()) {
         formData.append("reference_number", reference.trim());
       }
@@ -101,17 +100,15 @@ export default function UploadPayment({ token, studentId, installmentId, install
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
             </div>
             <h4>Screenshot uploaded</h4>
-            <p>{result.message || "Your payment proof has been submitted for verification."}</p>
-            {result.amount_extracted && (
-              <p style={{ marginTop: 8, fontWeight: 600, color: "var(--ink)" }}>
-                Amount detected: {result.amount_extracted}
+            <p>Your payment proof of {result.payment.amount} has been submitted for verification.</p>
+            {result.analysis && (
+              <p style={{ marginTop: 8, fontSize: 13, color: "var(--muted)" }}>
+                {result.analysis.summary}
               </p>
             )}
-            {result.verification_status && (
-              <p style={{ marginTop: 4 }}>
-                Status: <span className="pp-badge pp-badge--checking">{result.verification_status}</span>
-              </p>
-            )}
+            <p style={{ marginTop: 4 }}>
+              Status: <span className="pp-badge pp-badge--checking">{result.payment.displayStatus}</span>
+            </p>
             <button className="pp-submit-btn" style={{ marginTop: 20 }} onClick={onSuccess}>
               Done
             </button>

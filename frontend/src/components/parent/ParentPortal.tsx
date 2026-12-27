@@ -5,83 +5,62 @@ import UploadPayment from "./UploadPayment";
 import PaymentTimeline from "./PaymentTimeline";
 import "../../parent-portal.css";
 
-/* ── Types ── */
+/* ── Types (match backend response shape) ── */
 interface Installment {
   id: number;
-  installment_number: number;
-  amount_paise: number;
-  currency: string;
-  due_date: string;
-  status: "paid" | "screenshot_only" | "seen_by_gateway" | "unpaid";
+  number: number;
+  amount: string;        // pre-formatted, e.g. "₹236,000"
+  amountPaise: number;
+  dueDate: string;       // formatted dd/mm/yyyy
+  dueDateIso: string;    // YYYY-MM-DD
+  status: string;        // "Paid", "Payment being verified", "Overdue", "Upcoming"
 }
 
 interface FeePlan {
-  id: number;
-  total_fee_paise: number;
-  gst_paise: number;
+  totalFee: string;      // pre-formatted
+  totalFeePaise: number;
   currency: string;
-  installments: Installment[];
+  gstRate: string;       // e.g. "18%"
+}
+
+interface PaymentRecord {
+  id: number;
+  amount: string;
+  source: string;
+  confirmation: string;  // "Confirmed" or "Being verified"
+  referenceId: string | null;
+  receivedAt: string;
 }
 
 interface Student {
-  id: number;
-  name: string;
+  studentId: number;
+  studentName: string;
   course: string;
-  enrollment_status: string;
-  fee_plan: FeePlan | null;
-}
-
-interface Payment {
-  id: number;
-  amount_paise: number;
-  currency: string;
-  method: string;
-  confirmation_level: string;
-  created_at: string;
-  student_name?: string;
+  feePlan: FeePlan | null;
+  installments: Installment[];
+  payments: PaymentRecord[];
+  summary: {
+    totalFee: string;
+    totalPaid: string;
+    totalOwed: string;
+  };
 }
 
 interface DashboardData {
-  parent_name: string;
+  parentName: string;
   students: Student[];
-  payments: Payment[];
 }
 
 /* ── Helpers ── */
-function formatPaise(paise: number, currency: string): string {
-  const amount = paise / 100;
-  const symbol = currency === "INR" ? "\u20B9" : currency === "USD" ? "$" : currency + " ";
-  return symbol + amount.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
-}
-
 function getInitials(name: string): string {
   return name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
 }
 
-function installmentStatus(inst: Installment): "paid" | "checking" | "overdue" | "upcoming" {
-  if (inst.status === "paid") return "paid";
-  if (inst.status === "screenshot_only" || inst.status === "seen_by_gateway") return "checking";
-  const due = new Date(inst.due_date);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return due < today ? "overdue" : "upcoming";
-}
-
-function badgeLabel(status: ReturnType<typeof installmentStatus>): string {
-  switch (status) {
-    case "paid": return "Paid";
-    case "checking": return "Being checked";
-    case "overdue": return "Overdue";
-    case "upcoming": return "Unpaid";
-  }
+function statusClass(status: string): string {
+  if (status === "Paid") return "paid";
+  if (status === "Payment being verified") return "checking";
+  if (status === "Overdue") return "overdue";
+  return "upcoming";
 }
 
 const schoolIcon = "M3 22h18M6 22V9l6-5 6 5v13M10 22v-5h4v5M12 4V2m0 0h5l-1 2h-4M9 12h.01M15 12h.01";
@@ -108,7 +87,7 @@ export default function ParentPortal() {
         }
         return;
       }
-      const json = await res.json();
+      const json = await res.json() as DashboardData;
       setData(json);
     } catch {
       setError("Could not connect to the server. Please check your internet connection.");
@@ -150,7 +129,7 @@ export default function ParentPortal() {
       <Topbar />
       <div className="pp-container">
         <div className="pp-welcome">
-          <h1>Welcome, {data.parent_name}</h1>
+          <h1>Welcome, {data.parentName}</h1>
           <p>Here is a summary of your children's fee status.</p>
         </div>
 
@@ -173,10 +152,10 @@ export default function ParentPortal() {
           <>
             {data.students.map((student) => (
               <StudentCard
-                key={student.id}
+                key={student.studentId}
                 student={student}
                 onUpload={(installmentId, label) =>
-                  setUploadTarget({ studentId: student.id, installmentId, installmentLabel: label })
+                  setUploadTarget({ studentId: student.studentId, installmentId, installmentLabel: label })
                 }
               />
             ))}
@@ -184,7 +163,7 @@ export default function ParentPortal() {
         )}
 
         {tab === "payments" && (
-          <PaymentTimeline payments={data.payments} />
+          <PaymentTimeline token={token!} />
         )}
       </div>
 
@@ -223,24 +202,15 @@ function Topbar() {
 
 /* ── Student Card ── */
 function StudentCard({ student, onUpload }: { student: Student; onUpload: (installmentId: number, label: string) => void }) {
-  const fp = student.fee_plan;
-
-  const totalPaid = fp
-    ? fp.installments
-        .filter((i) => i.status === "paid")
-        .reduce((sum, i) => sum + i.amount_paise, 0)
-    : 0;
-
-  const totalOwed = fp ? fp.total_fee_paise + fp.gst_paise - totalPaid : 0;
-  const currency = fp?.currency || "INR";
+  const fp = student.feePlan;
 
   return (
     <div className="pp-card">
       <div className="pp-card-header">
-        <div className="pp-student-avatar">{getInitials(student.name)}</div>
+        <div className="pp-student-avatar">{getInitials(student.studentName)}</div>
         <div>
-          <h2>{student.name}</h2>
-          <p>{student.course} &middot; {student.enrollment_status}</p>
+          <h2>{student.studentName}</h2>
+          <p>{student.course}</p>
         </div>
       </div>
 
@@ -249,32 +219,32 @@ function StudentCard({ student, onUpload }: { student: Student; onUpload: (insta
           <div className="pp-fee-summary">
             <div className="pp-fee-box">
               <label>Total Fee</label>
-              <span>{formatPaise(fp.total_fee_paise, currency)}</span>
+              <span>{fp.totalFee}</span>
             </div>
             <div className="pp-fee-box">
               <label>GST</label>
-              <span>{formatPaise(fp.gst_paise, currency)}</span>
+              <span>{fp.gstRate}</span>
             </div>
             <div className="pp-fee-box">
-              <label>Grand Total</label>
-              <span>{formatPaise(fp.total_fee_paise + fp.gst_paise, currency)}</span>
+              <label>Currency</label>
+              <span>{fp.currency}</span>
             </div>
           </div>
 
           <div className="pp-section-title">Installments</div>
-          {fp.installments.map((inst) => {
-            const status = installmentStatus(inst);
-            const label = `Installment ${inst.installment_number}`;
+          {student.installments.map((inst) => {
+            const cls = statusClass(inst.status);
+            const label = `Payment ${inst.number}`;
             return (
               <div className="pp-installment" key={inst.id}>
                 <div className="pp-inst-info">
                   <p className="pp-inst-label">{label}</p>
-                  <p className="pp-inst-due">Due: {formatDate(inst.due_date)}</p>
+                  <p className="pp-inst-due">Due: {inst.dueDate}</p>
                 </div>
-                <div className="pp-inst-amount">{formatPaise(inst.amount_paise, currency)}</div>
+                <div className="pp-inst-amount">{inst.amount}</div>
                 <div className="pp-inst-actions">
-                  <span className={`pp-badge pp-badge--${status}`}>{badgeLabel(status)}</span>
-                  {(status === "overdue" || status === "upcoming") && (
+                  <span className={`pp-badge pp-badge--${cls}`}>{inst.status}</span>
+                  {(cls === "overdue" || cls === "upcoming") && (
                     <button
                       className="pp-upload-btn"
                       style={{ marginLeft: 8 }}
@@ -291,11 +261,11 @@ function StudentCard({ student, onUpload }: { student: Student; onUpload: (insta
           <div className="pp-payment-summary pp-fee-summary">
             <div className="pp-fee-box">
               <label>Total Paid</label>
-              <span style={{ color: "var(--green)" }}>{formatPaise(totalPaid, currency)}</span>
+              <span style={{ color: "var(--green)" }}>{student.summary.totalPaid}</span>
             </div>
             <div className="pp-fee-box">
               <label>Total Owed</label>
-              <span style={{ color: totalOwed > 0 ? "var(--red)" : "var(--green)" }}>{formatPaise(totalOwed, currency)}</span>
+              <span style={{ color: student.summary.totalOwed !== "₹0" ? "var(--red)" : "var(--green)" }}>{student.summary.totalOwed}</span>
             </div>
           </div>
         </>
