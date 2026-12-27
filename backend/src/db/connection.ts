@@ -31,15 +31,23 @@ if (tableExists) {
   }
 }
 
+// Migration: add card_type and card_data columns if missing
+if (tableExists) {
+  const cols = db.prepare("PRAGMA table_info(chat_messages)").all() as Array<{ name: string }>;
+  if (!cols.some((col) => col.name === "card_type")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN card_type TEXT");
+    db.exec("ALTER TABLE chat_messages ADD COLUMN card_data TEXT");
+  }
+}
+
 // Run schema (creates tables if they don't exist, adds indexes)
 const schema = fs.readFileSync(SCHEMA_PATH, "utf-8");
 db.exec(schema);
 
-// Seed data only if the students table is empty
-const count = db.prepare("SELECT COUNT(*) as count FROM students").get() as {
-  count: number;
-};
-if (count.count === 0) {
+// Seed only if the DB file was just created (no tables existed before schema ran)
+// If the ENGG 119 import has been run, students table will be populated by that script
+const freshDb = !tableExists;
+if (freshDb) {
   const seed = fs.readFileSync(SEED_PATH, "utf-8");
   db.exec(seed);
   console.log("Database seeded with synthetic data");

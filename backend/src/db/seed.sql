@@ -2,16 +2,16 @@
 -- All names and amounts are fictional
 -- Designed to cover acceptance criteria across FIN-51, FIN-47, FIN-50, FIN-14, FIN-49
 
--- Students
-INSERT INTO students (id, name, course, status) VALUES
-  (1, 'Aarav Mehta',    'SAT',       'active'),
-  (2, 'Priya Sharma',   'SAT',       'active'),
-  (3, 'Omkar Desai',    'IB Math',   'active'),
-  (4, 'Riya Shetty',    'SAT',       'active'),  -- twin
-  (5, 'Rohan Shetty',   'IB English','active'),  -- twin
-  (6, 'Neha Gupta',     'SAT',       'active'),
-  (7, 'Arjun Patel',    'IB Math',   'active'),
-  (8, 'Zara Khan',      'SAT',       'active');
+-- Students (created_at reflects when they enrolled)
+INSERT INTO students (id, name, course, status, created_at) VALUES
+  (1, 'Aarav Mehta',    'SAT',       'active',  '2026-09-15 10:00:00'),
+  (2, 'Priya Sharma',   'SAT',       'active',  '2026-09-20 11:30:00'),
+  (3, 'Omkar Desai',    'IB Math',   'active',  '2026-10-01 09:15:00'),
+  (4, 'Riya Shetty',    'SAT',       'active',  '2026-10-05 14:00:00'),  -- twin
+  (5, 'Rohan Shetty',   'IB English','active',  '2026-10-05 14:00:00'),  -- twin
+  (6, 'Neha Gupta',     'SAT',       'active',  '2026-11-10 16:45:00'),
+  (7, 'Arjun Patel',    'IB Math',   'active',  '2026-12-01 10:30:00'),
+  (8, 'Zara Khan',      'SAT',       'active',  '2026-12-18 09:00:00');
 
 -- Parents / Payers (the family map)
 INSERT INTO parents (id, name, relationship, student_id, is_payer, notes) VALUES

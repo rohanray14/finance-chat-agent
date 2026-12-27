@@ -178,7 +178,7 @@ export default function App() {
               />
             </section>
             <section className="pane details-pane" aria-labelledby="details-title">
-              <DetailPanel panelType={panelType} panelData={panelData} onPanelUpdate={handlePanelUpdate} />
+              <DetailPanel panelType={panelType} panelData={panelData} />
             </section>
           </div>
         </div>

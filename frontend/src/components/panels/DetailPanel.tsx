@@ -1,8 +1,5 @@
 import StudentDetail from "./StudentDetail";
-import OverdueList from "./OverdueList";
-import PaymentReview from "./PaymentReview";
 import StudentSetup from "./StudentSetup";
-import { API_BASE } from "../../config";
 
 const glyphs = {
   person: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
@@ -15,10 +12,9 @@ function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number })
 interface DetailPanelProps {
   panelType: string | null;
   panelData: string | null;
-  onPanelUpdate: (type: string | null, data: string | null) => void;
 }
 
-export default function DetailPanel({ panelType, panelData, onPanelUpdate }: DetailPanelProps) {
+export default function DetailPanel({ panelType, panelData }: DetailPanelProps) {
   if (panelType === "student_detail_loading") {
     return (
       <>
@@ -33,7 +29,10 @@ export default function DetailPanel({ panelType, panelData, onPanelUpdate }: Det
     );
   }
 
-  if (!panelType || !panelData) {
+  // Only render for student-specific panel types
+  const isStudentPanel = panelType === "student_detail" || panelType === "student_setup" || panelType === "payer_detail";
+
+  if (!isStudentPanel || !panelData) {
     return (
       <>
         <div className="pane-heading">
@@ -41,7 +40,7 @@ export default function DetailPanel({ panelType, panelData, onPanelUpdate }: Det
           <div><h2 id="details-title">Details</h2><p>Student and payment info</p></div>
         </div>
         <div className="detail-body" style={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1, color: "var(--muted)" }}>
-          Ask a question to see details here
+          Click a student name or card to see details here
         </div>
       </>
     );
@@ -54,24 +53,11 @@ export default function DetailPanel({ panelType, panelData, onPanelUpdate }: Det
     return null;
   }
 
-  const refreshReviewQueue = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/payments/review`);
-      const newData = await res.json();
-      onPanelUpdate("payment_review", JSON.stringify(newData));
-    } catch {
-      console.error("Failed to refresh review queue");
-    }
-  };
-
   const panelContent = (() => {
     switch (panelType) {
       case "student_detail":
+      case "payer_detail":
         return <StudentDetail data={data} />;
-      case "overdue_list":
-        return <OverdueList data={data} />;
-      case "payment_review":
-        return <PaymentReview data={data} onRefresh={refreshReviewQueue} />;
       case "student_setup":
         return <StudentSetup data={data} />;
       default:
@@ -79,17 +65,18 @@ export default function DetailPanel({ panelType, panelData, onPanelUpdate }: Det
     }
   })();
 
-  // Dynamic titles — show student name when viewing a student
+  // Dynamic titles
   const getTitle = (): { title: string; subtitle: string } => {
     if (panelType === "student_detail" && data?.student?.name) {
       return { title: data.student.name, subtitle: `${data.student.course} · Fee overview` };
     }
-    const defaults: Record<string, { title: string; subtitle: string }> = {
-      overdue_list: { title: "Overdue families", subtitle: "Families with late payments" },
-      payment_review: { title: "Payment review", subtitle: "Unmatched payments" },
-      student_setup: { title: "Student setup", subtitle: "New student created" },
-    };
-    return defaults[panelType] || { title: "Details", subtitle: "" };
+    if (panelType === "payer_detail" && data?.payers?.[0]) {
+      return { title: data.payers[0].payerName, subtitle: `Payer · ${data.payers[0].relationship}` };
+    }
+    if (panelType === "student_setup") {
+      return { title: "Student setup", subtitle: "New student created" };
+    }
+    return { title: "Details", subtitle: "" };
   };
 
   const { title, subtitle } = getTitle();

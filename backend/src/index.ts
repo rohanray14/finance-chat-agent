@@ -4,6 +4,7 @@ import cors from "cors";
 import db from "./db/connection";
 import chatRouter from "./routes/chat";
 import conversationsRouter from "./routes/conversations";
+import parentPortalRouter from "./routes/parent-portal";
 
 const app = express();
 const PORT = 3001;
@@ -30,6 +31,9 @@ app.use("/api/chat", chatRouter);
 
 // Conversation routes
 app.use("/api/conversations", conversationsRouter);
+
+// Parent portal routes
+app.use("/api/parent", parentPortalRouter);
 
 // Mark reminder sent (called from the detail panel button)
 app.post("/api/overdue/mark-sent", (req, res) => {
@@ -79,6 +83,28 @@ app.get("/api/payments/review", (_req, res) => {
   const { getReviewQueue } = require("./tools/handlers");
   const result = getReviewQueue();
   res.json(result);
+});
+
+// Search students by name (for manual match picker)
+app.get("/api/students/search", (req, res) => {
+  const q = (req.query.q as string) || "";
+  if (q.length < 2) {
+    res.json([]);
+    return;
+  }
+  const rows = db
+    .prepare(
+      `SELECT s.id, s.name, s.course,
+              i.id as installment_id, i.number as installment_number,
+              i.amount_paise, fp.currency, i.due_date
+       FROM students s
+       JOIN fee_plans fp ON fp.student_id = s.id
+       JOIN installments i ON i.fee_plan_id = fp.id
+       WHERE s.name LIKE ? COLLATE NOCASE AND i.status = 'unpaid'
+       ORDER BY s.name, i.number`
+    )
+    .all(`%${q}%`);
+  res.json(rows);
 });
 
 app.listen(PORT, () => {

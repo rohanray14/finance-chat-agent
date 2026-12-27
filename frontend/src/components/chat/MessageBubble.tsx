@@ -23,8 +23,8 @@ interface MessageBubbleProps {
   role: "user" | "agent";
   content: string;
   familyDraft: string | null;
-  panelType: string | null;
-  panelData: string | null;
+  cardType: string | null;
+  cardData: string | null;
   timestamp: string;
   onPanelUpdate?: (panelType: string | null, panelData: string | null) => void;
 }
@@ -80,13 +80,38 @@ interface ReviewSuggestion {
 interface ReviewPayment {
   paymentId: number;
   amount: string;
-  payerName: string;
+  payerName: string | null;
   source: string;
   confirmation: string;
   receivedAt: string;
-  rejectReason: string | null;
+  confidence: "strong" | "possible" | "none";
   suggestion: ReviewSuggestion | null;
   otherCandidates: ReviewSuggestion[];
+}
+
+interface GroupedReviewData {
+  found: boolean;
+  summary: {
+    total: number;
+    readyToConfirm: number;
+    needsIdentification: number;
+    noMatch: number;
+    autoMatched?: number;
+  };
+  readyToConfirm: ReviewPayment[];
+  needsIdentification: ReviewPayment[];
+  noMatch: ReviewPayment[];
+}
+
+interface StudentSearchResult {
+  id: number;
+  name: string;
+  course: string;
+  installment_id: number;
+  installment_number: number;
+  amount_paise: number;
+  currency: string;
+  due_date: string;
 }
 
 function sourceLabel(source: string): string {
@@ -95,15 +120,6 @@ function sourceLabel(source: string): string {
     payglocal: "PayGlocal", cash: "Cash", screenshot: "Screenshot",
   };
   return labels[source] || source;
-}
-
-function confirmationLabel(c: string): string {
-  const labels: Record<string, string> = {
-    in_the_bank: "in the bank",
-    seen_by_gateway: "seen by gateway",
-    screenshot_only: "screenshot only",
-  };
-  return labels[c] || c;
 }
 
 async function fetchStudentProfile(studentId: number, onPanelUpdate: (type: string | null, data: string | null) => void) {
@@ -119,30 +135,91 @@ async function fetchStudentProfile(studentId: number, onPanelUpdate: (type: stri
   }
 }
 
-function InlinePaymentCards({ payments, onStudentClick, onActionComplete }: {
-  payments: ReviewPayment[];
+// --- Student search picker for manual matching ---
+function StudentPicker({ paymentId, onMatch, onCancel }: {
+  paymentId: number;
+  onMatch: (paymentId: number, installmentId: number) => void;
+  onCancel: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<StudentSearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const doSearch = (q: string) => {
+    if (q.length < 2) { setResults([]); return; }
+    setSearching(true);
+    fetch(`${API_BASE}/students/search?q=${encodeURIComponent(q)}`)
+      .then(r => r.json())
+      .then(data => { setResults(data); setSearching(false); })
+      .catch(() => setSearching(false));
+  };
+
+  const handleInput = (val: string) => {
+    setQuery(val);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => doSearch(val), 300);
+  };
+
+  // Group results by student
+  const grouped = useMemo(() => {
+    const map = new Map<number, { name: string; course: string; installments: StudentSearchResult[] }>();
+    for (const r of results) {
+      if (!map.has(r.id)) map.set(r.id, { name: r.name, course: r.course, installments: [] });
+      map.get(r.id)!.installments.push(r);
+    }
+    return Array.from(map.values());
+  }, [results]);
+
+  return (
+    <div className="student-picker">
+      <div className="student-picker-header">
+        <input
+          autoFocus
+          placeholder="Search student name..."
+          value={query}
+          onChange={(e) => handleInput(e.target.value)}
+        />
+        <button className="student-picker-cancel" onClick={onCancel}>Cancel</button>
+      </div>
+      {searching && <div className="student-picker-loading">Searching...</div>}
+      {!searching && query.length >= 2 && grouped.length === 0 && (
+        <div className="student-picker-empty">No students found</div>
+      )}
+      {grouped.map((student) => (
+        <div key={student.name} className="student-picker-student">
+          <div className="student-picker-name">{student.name} <span>{student.course}</span></div>
+          {student.installments.map((inst) => (
+            <button
+              key={inst.installment_id}
+              className="student-picker-installment"
+              onClick={() => onMatch(paymentId, inst.installment_id)}
+            >
+              Payment {inst.installment_number} · ₹{(inst.amount_paise / 100).toLocaleString("en-US")} · due {inst.due_date}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// --- Grouped payment review ---
+function InlinePaymentCards({ data, onStudentClick }: {
+  data: GroupedReviewData;
   onStudentClick?: (studentId: number) => void;
-  onActionComplete?: () => void;
 }) {
   const [actionStatus, setActionStatus] = useState<Record<number, string>>({});
-  const [search, setSearch] = useState("");
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-
-  const filtered = useMemo(() => {
-    if (!search.trim()) return payments;
-    const q = search.toLowerCase();
-    return payments.filter(p =>
-      p.payerName?.toLowerCase().includes(q) ||
-      p.amount?.toLowerCase().includes(q) ||
-      p.suggestion?.studentName.toLowerCase().includes(q)
-    );
-  }, [payments, search]);
-
-  const visible = filtered.slice(0, visibleCount);
-  const remaining = filtered.length - visibleCount;
+  const [pickerFor, setPickerFor] = useState<number | null>(null);
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
+    readyToConfirm: true,
+    needsIdentification: false,
+    noMatch: false,
+  });
 
   const handleConfirm = async (paymentId: number, installmentId: number) => {
     setActionStatus(prev => ({ ...prev, [paymentId]: "confirming" }));
+    setPickerFor(null);
     try {
       const res = await fetch(`${API_BASE}/payments/confirm`, {
         method: "POST",
@@ -150,14 +227,9 @@ function InlinePaymentCards({ payments, onStudentClick, onActionComplete }: {
         body: JSON.stringify({ payment_id: paymentId, installment_id: installmentId }),
       });
       const result = await res.json();
-      if (result.success) {
-        setActionStatus(prev => ({ ...prev, [paymentId]: "confirmed" }));
-        onActionComplete?.();
-      } else {
-        setActionStatus(prev => ({ ...prev, [paymentId]: `error:${result.message || "Match failed"}` }));
-      }
+      setActionStatus(prev => ({ ...prev, [paymentId]: result.success ? "confirmed" : `error:${result.message || "Failed"}` }));
     } catch {
-      setActionStatus(prev => ({ ...prev, [paymentId]: "error:Network error — check your connection" }));
+      setActionStatus(prev => ({ ...prev, [paymentId]: "error:Network error" }));
     }
   };
 
@@ -170,131 +242,101 @@ function InlinePaymentCards({ payments, onStudentClick, onActionComplete }: {
         body: JSON.stringify({ payment_id: paymentId }),
       });
       const result = await res.json();
-      if (result.success) {
-        setActionStatus(prev => ({ ...prev, [paymentId]: "escalated" }));
-        onActionComplete?.();
-      } else {
-        setActionStatus(prev => ({ ...prev, [paymentId]: `error:${result.message || "Escalation failed"}` }));
-      }
+      setActionStatus(prev => ({ ...prev, [paymentId]: result.success ? "escalated" : `error:${result.message || "Failed"}` }));
     } catch {
-      setActionStatus(prev => ({ ...prev, [paymentId]: "error:Network error — check your connection" }));
+      setActionStatus(prev => ({ ...prev, [paymentId]: "error:Network error" }));
     }
   };
 
-  const retry = (paymentId: number) => {
-    setActionStatus(prev => {
-      const next = { ...prev };
-      delete next[paymentId];
-      return next;
-    });
+  const toggleSection = (key: string) => {
+    setExpandedSections(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const sections: { key: string; label: string; badge: string; payments: ReviewPayment[] }[] = [
+    { key: "readyToConfirm", label: "Ready to confirm", badge: "strong", payments: data.readyToConfirm },
+    { key: "needsIdentification", label: "Needs identification", badge: "possible", payments: data.needsIdentification },
+    { key: "noMatch", label: "No match found", badge: "none", payments: data.noMatch },
+  ];
+
   return (
-    <div className="inline-cards">
-      {payments.length > PAGE_SIZE && (
-        <div className="inline-card-search">
-          <Icon name="search" size={14} />
-          <input
-            placeholder="Filter by name or amount..."
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setVisibleCount(PAGE_SIZE); }}
-          />
-        </div>
-      )}
-      {visible.map((p) => {
-        const status = actionStatus[p.paymentId];
-        const isDone = status === "confirmed" || status === "escalated";
-        const isError = status?.startsWith("error:");
-        const errorMsg = isError ? status.slice(6) : null;
-
+    <div className="inline-cards review-grouped">
+      {sections.map((section) => {
+        if (section.payments.length === 0) return null;
+        const isOpen = expandedSections[section.key];
         return (
-          <div key={p.paymentId} className={`inline-card ${isDone ? "done" : ""}`}>
-            <div className="inline-card-header">
-              <div>
-                <strong>{p.payerName}</strong>
-                <span className="inline-card-meta">
-                  {sourceLabel(p.source)} · {p.receivedAt}
-                </span>
-              </div>
-              <div className="inline-card-amount">
-                <strong>{p.amount}</strong>
-                <span className={`status ${p.confirmation === "in_the_bank" ? "paid" : "checking"}`}>
-                  {confirmationLabel(p.confirmation)}
-                </span>
-              </div>
-            </div>
+          <div key={section.key} className={`review-section ${isOpen ? "expanded" : ""}`}>
+            <button
+              className={`review-section-header ${section.badge}`}
+              onClick={() => toggleSection(section.key)}
+            >
+              <span className={`review-badge ${section.badge}`}>{section.payments.length}</span>
+              <span className="review-section-label">{section.label}</span>
+              <Icon name="chevron" size={14} />
+            </button>
+            {isOpen && (
+              <div className="review-section-body">
+                {section.payments.map((p) => {
+                  const status = actionStatus[p.paymentId];
+                  const isDone = status === "confirmed" || status === "escalated";
+                  const isError = status?.startsWith("error:");
 
-            {p.suggestion && !isDone && (
-              <div className="inline-card-suggestion">
-                <Icon name="mark" size={14} />
-                <span>
-                  <strong
-                    className={onStudentClick ? "clickable-name" : ""}
-                    onClick={() => onStudentClick?.(p.suggestion!.studentId)}
-                  >
-                    {p.suggestion.studentName}
-                  </strong> — Payment {p.suggestion.installmentNumber}
-                  <span className="inline-card-reason">{p.suggestion.reason}</span>
-                </span>
-              </div>
-            )}
-
-            {p.otherCandidates && p.otherCandidates.length > 0 && !isDone && (
-              <div className="inline-card-others">
-                Also possible: {p.otherCandidates.map(c => c.studentName).join(", ")}
-              </div>
-            )}
-
-            {p.rejectReason && !p.suggestion && !isDone && (
-              <div className="inline-card-warn">
-                <Icon name="alert" size={14} /> {p.rejectReason}
-              </div>
-            )}
-
-            {isError ? (
-              <div className="inline-card-error">
-                <span>{errorMsg}</span>
-                <button onClick={() => retry(p.paymentId)}>Retry</button>
-              </div>
-            ) : status === "confirmed" ? (
-              <div className="inline-card-status paid">
-                <Icon name="check" size={14} /> Matched
-              </div>
-            ) : status === "escalated" ? (
-              <div className="inline-card-status checking">
-                <Icon name="send" size={14} /> Sent to finance
-              </div>
-            ) : (
-              <div className="inline-card-actions">
-                {p.suggestion && (
-                  <button
-                    className="inline-action confirm"
-                    onClick={() => handleConfirm(p.paymentId, p.suggestion!.installmentId)}
-                    disabled={status === "confirming"}
-                  >
-                    <Icon name="check" size={14} />
-                    {status === "confirming" ? "Confirming..." : "Confirm"}
-                  </button>
-                )}
-                <button
-                  className="inline-action escalate"
-                  onClick={() => handleEscalate(p.paymentId)}
-                  disabled={status === "escalating"}
-                >
-                  <Icon name="send" size={14} />
-                  {status === "escalating" ? "Escalating..." : "Escalate"}
-                </button>
+                  return (
+                    <div key={p.paymentId} className={`review-row ${isDone ? "done" : ""}`}>
+                      {/* Single compact row: amount · payer → student · actions */}
+                      <div className="review-row-main">
+                        <strong className="review-row-amount">{p.amount}</strong>
+                        <span className="review-row-payer">{p.payerName || "unknown"}</span>
+                        {p.suggestion && !isDone && (
+                          <>
+                            <span className="review-row-arrow">→</span>
+                            <span
+                              className={onStudentClick ? "review-row-student clickable-name" : "review-row-student"}
+                              onClick={(e) => { e.stopPropagation(); onStudentClick?.(p.suggestion!.studentId); }}
+                            >
+                              {p.suggestion.studentName}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <div className="review-row-actions">
+                        {isError ? (
+                          <span className="review-row-error">{status!.slice(6)}</span>
+                        ) : isDone ? (
+                          <span className={`review-row-done ${status}`}>
+                            <Icon name="check" size={12} />
+                            {status === "confirmed" ? "Matched" : "Escalated"}
+                          </span>
+                        ) : (
+                          <>
+                            {p.suggestion && (
+                              <button className="review-btn confirm" onClick={() => handleConfirm(p.paymentId, p.suggestion!.installmentId)} disabled={status === "confirming"}>
+                                <Icon name="check" size={12} /> {status === "confirming" ? "..." : "Confirm"}
+                              </button>
+                            )}
+                            <button className="review-btn pick" onClick={() => setPickerFor(pickerFor === p.paymentId ? null : p.paymentId)}>
+                              <Icon name="search" size={12} />
+                            </button>
+                            <button className="review-btn escalate" onClick={() => handleEscalate(p.paymentId)} disabled={status === "escalating"}>
+                              <Icon name="send" size={12} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      {pickerFor === p.paymentId && (
+                        <StudentPicker
+                          paymentId={p.paymentId}
+                          onMatch={handleConfirm}
+                          onCancel={() => setPickerFor(null)}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
         );
       })}
-      {remaining > 0 && (
-        <button className="inline-show-more" onClick={() => setVisibleCount(v => v + PAGE_SIZE)}>
-          <Icon name="chevron" size={14} />
-          Show {Math.min(remaining, PAGE_SIZE)} more ({remaining} remaining)
-        </button>
-      )}
     </div>
   );
 }
@@ -316,12 +358,10 @@ interface OverdueFamily {
   latestNote: string | null;
 }
 
-function InlineOverdueCards({ families, onStudentClick, onActionComplete }: {
+function InlineOverdueCards({ families, onStudentClick }: {
   families: OverdueFamily[];
   onStudentClick?: (studentId: number) => void;
-  onActionComplete?: () => void;
 }) {
-  const [actionStatus, setActionStatus] = useState<Record<number, string>>({});
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
@@ -331,121 +371,112 @@ function InlineOverdueCards({ families, onStudentClick, onActionComplete }: {
     return families.filter(f =>
       f.studentName.toLowerCase().includes(q) ||
       f.course.toLowerCase().includes(q) ||
-      f.parentName?.toLowerCase().includes(q) ||
-      f.amountOwed.toLowerCase().includes(q)
+      f.parentName?.toLowerCase().includes(q)
     );
   }, [families, search]);
 
   const visible = filtered.slice(0, visibleCount);
   const remaining = filtered.length - visibleCount;
 
-  const handleMarkSent = async (studentId: number, installmentId: number) => {
-    const key = installmentId;
-    setActionStatus(prev => ({ ...prev, [key]: "sending" }));
-    try {
-      const res = await fetch(`${API_BASE}/overdue/mark-sent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ student_id: studentId, installment_id: installmentId }),
-      });
-      const result = await res.json();
-      if (result.success) {
-        setActionStatus(prev => ({ ...prev, [key]: "sent" }));
-        onActionComplete?.();
-      } else {
-        setActionStatus(prev => ({ ...prev, [key]: `error:${result.message || "Failed to mark sent"}` }));
-      }
-    } catch {
-      setActionStatus(prev => ({ ...prev, [key]: "error:Network error — check your connection" }));
-    }
-  };
-
-  const retry = (key: number) => {
-    setActionStatus(prev => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-  };
-
-  const toneColors: Record<string, string> = {
-    gentle: "#17623c",
-    firm: "#72520b",
-    escalation: "#a1353f",
-  };
-
   return (
-    <div className="inline-cards">
+    <div className="inline-cards compact-list">
       {families.length > PAGE_SIZE && (
         <div className="inline-card-search">
           <Icon name="search" size={14} />
           <input
-            placeholder="Filter by name, course, or amount..."
+            placeholder="Filter by name..."
             value={search}
             onChange={(e) => { setSearch(e.target.value); setVisibleCount(PAGE_SIZE); }}
           />
         </div>
       )}
-      {visible.map((f) => {
-        const status = actionStatus[f.installmentId];
-        const isError = status?.startsWith("error:");
-        const errorMsg = isError ? status.slice(6) : null;
+      {visible.map((f) => (
+        <div
+          key={f.installmentId}
+          className={`compact-row ${onStudentClick ? "clickable-card" : ""}`}
+          onClick={() => onStudentClick?.(f.studentId)}
+        >
+          <strong>{f.studentName}</strong>
+          <span className="compact-row-detail">{f.amountOwed} · {f.daysOverdue}d overdue</span>
+        </div>
+      ))}
+      {remaining > 0 && (
+        <button className="inline-show-more" onClick={() => setVisibleCount(v => v + PAGE_SIZE)}>
+          Show {Math.min(remaining, PAGE_SIZE)} more ({remaining} remaining)
+        </button>
+      )}
+    </div>
+  );
+}
 
-        return (
-          <div
-            key={f.installmentId}
-            className={`inline-card ${onStudentClick ? "clickable-card" : ""}`}
-            onClick={() => onStudentClick?.(f.studentId)}
-          >
-            <div className="inline-card-header">
-              <div>
-                <strong>{f.studentName}</strong>
-                <span className="inline-card-meta">{f.course}</span>
-              </div>
-              <div className="inline-card-amount">
-                <strong>{f.amountOwed}</strong>
-                <span className="status unpaid">{f.daysOverdue}d overdue</span>
-              </div>
+// --- Inline student list cards ---
+
+interface StudentListItem {
+  id: number;
+  name: string;
+  course: string;
+  status: string;
+  enrolledAt: string;
+  totalFee: string | null;
+  totalPaid: string;
+  totalOwed: string;
+}
+
+function InlineStudentCards({ students, onStudentClick }: {
+  students: StudentListItem[];
+  onStudentClick?: (studentId: number) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return students;
+    const q = search.toLowerCase();
+    return students.filter(s =>
+      s.name.toLowerCase().includes(q) ||
+      s.course.toLowerCase().includes(q)
+    );
+  }, [students, search]);
+
+  const visible = filtered.slice(0, visibleCount);
+  const remaining = filtered.length - visibleCount;
+
+  return (
+    <div className="inline-cards">
+      {students.length > PAGE_SIZE && (
+        <div className="inline-card-search">
+          <Icon name="search" size={14} />
+          <input
+            placeholder="Filter by name or course..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setVisibleCount(PAGE_SIZE); }}
+          />
+        </div>
+      )}
+      {visible.map((s) => (
+        <div
+          key={s.id}
+          className={`inline-card ${onStudentClick ? "clickable-card" : ""}`}
+          onClick={() => onStudentClick?.(s.id)}
+        >
+          <div className="inline-card-header">
+            <div>
+              <strong>{s.name}</strong>
+              <span className="inline-card-meta">{s.course}</span>
             </div>
-            <div className="inline-card-meta" style={{ marginTop: 4 }}>
-              Due {f.dueDate}
-              {f.parentName && ` · ${f.parentName}`}
-              {f.reminderCount > 0 && ` · ${f.reminderCount} reminder${f.reminderCount > 1 ? "s" : ""} sent`}
-            </div>
-            {f.latestNote && (
-              <div className="inline-card-others">Note: {f.latestNote}</div>
-            )}
-            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-            <div className="inline-card-actions" onClick={(e) => e.stopPropagation()}>
-              <span
-                className="inline-tone-badge"
-                style={{ color: toneColors[f.suggestedTone] || "var(--muted)" }}
-              >
-                {f.suggestedTone} tone
+            <div className="inline-card-amount">
+              {s.totalFee && <strong>{s.totalFee}</strong>}
+              <span className={`status ${s.totalOwed === "₹0" || s.totalOwed === "AED0" ? "paid" : "unpaid"}`}>
+                {s.totalOwed === "₹0" || s.totalOwed === "AED0" ? "Paid up" : `${s.totalOwed} owed`}
               </span>
-              {isError ? (
-                <div className="inline-card-error" style={{ margin: 0, flex: 1 }}>
-                  <span>{errorMsg}</span>
-                  <button onClick={() => retry(f.installmentId)}>Retry</button>
-                </div>
-              ) : status === "sent" ? (
-                <span className="inline-card-status paid" style={{ margin: 0 }}>
-                  <Icon name="check" size={14} /> Marked sent
-                </span>
-              ) : (
-                <button
-                  className="inline-action escalate"
-                  onClick={() => handleMarkSent(f.studentId, f.installmentId)}
-                  disabled={status === "sending"}
-                >
-                  <Icon name="mark" size={14} />
-                  {status === "sending" ? "Marking..." : "Mark sent"}
-                </button>
-              )}
             </div>
           </div>
-        );
-      })}
+          <div className="inline-card-meta" style={{ marginTop: 4 }}>
+            Enrolled {s.enrolledAt}
+            {s.totalPaid !== "₹0" && s.totalPaid !== "AED0" && ` · ${s.totalPaid} paid`}
+          </div>
+        </div>
+      ))}
       {remaining > 0 && (
         <button className="inline-show-more" onClick={() => setVisibleCount(v => v + PAGE_SIZE)}>
           <Icon name="chevron" size={14} />
@@ -466,7 +497,7 @@ function renderMarkdown(text: string): string {
 
 // --- Main bubble component ---
 
-export default function MessageBubble({ role, content, familyDraft, panelType, panelData, timestamp, onPanelUpdate }: MessageBubbleProps) {
+export default function MessageBubble({ role, content, familyDraft, cardType, cardData, timestamp, onPanelUpdate }: MessageBubbleProps) {
   const isAgent = role === "agent";
   const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(timestamp));
 
@@ -474,32 +505,45 @@ export default function MessageBubble({ role, content, familyDraft, panelType, p
     ? (studentId: number) => fetchStudentProfile(studentId, onPanelUpdate)
     : undefined;
 
-  // Refresh the detail panel's review queue after a payment action
-  const refreshReviewPanel = onPanelUpdate
-    ? async () => {
-        try {
-          const res = await fetch(`${API_BASE}/payments/review`);
-          const data = await res.json();
-          onPanelUpdate("payment_review", JSON.stringify(data));
-        } catch { /* silent */ }
-      }
-    : undefined;
-
   let inlineCards: React.ReactNode = null;
-  if (isAgent && panelType && panelData) {
+  if (isAgent && cardType && cardData) {
     try {
-      const data = JSON.parse(panelData);
-      if (panelType === "payment_review" && data.found && data.payments?.length > 0) {
-        const normalized = data.payments.map((p: Record<string, unknown>) => ({
-          ...p,
-          paymentId: p.paymentId ?? p.id,
-          otherCandidates: p.otherCandidates ?? [],
-          suggestion: p.suggestion ?? null,
-          rejectReason: p.rejectReason ?? null,
-        }));
-        inlineCards = <InlinePaymentCards payments={normalized} onStudentClick={handleStudentClick} onActionComplete={refreshReviewPanel} />;
-      } else if (panelType === "overdue_list" && data.found && data.families?.length > 0) {
+      const data = JSON.parse(cardData);
+      if (cardType === "payment_review" && data.found) {
+        // Handle both new grouped format and old flat format
+        let groupedData: GroupedReviewData;
+        if (data.readyToConfirm) {
+          groupedData = data as GroupedReviewData;
+        } else if (data.payments) {
+          // Old flat format — group by score
+          const all: ReviewPayment[] = (data.payments as Array<Record<string, unknown>>).map((p) => ({
+            paymentId: (p.paymentId ?? p.id) as number,
+            amount: (p.amount ?? "") as string,
+            payerName: (p.payerName ?? null) as string | null,
+            source: (p.source ?? "") as string,
+            confirmation: (p.confirmation ?? "") as string,
+            receivedAt: (p.receivedAt ?? "") as string,
+            otherCandidates: (p.otherCandidates ?? []) as ReviewSuggestion[],
+            suggestion: (p.suggestion ?? null) as ReviewSuggestion | null,
+            confidence: ((p.suggestion as ReviewSuggestion | null)?.score ?? 0) >= 0.7 ? "strong" as const
+              : ((p.suggestion as ReviewSuggestion | null)?.score ?? 0) > 0 ? "possible" as const
+              : "none" as const,
+          }));
+          groupedData = {
+            found: true,
+            summary: { total: all.length, readyToConfirm: 0, needsIdentification: 0, noMatch: 0 },
+            readyToConfirm: all.filter(p => p.confidence === "strong"),
+            needsIdentification: all.filter(p => p.confidence === "possible"),
+            noMatch: all.filter(p => p.confidence === "none"),
+          };
+        } else {
+          groupedData = { found: true, summary: { total: 0, readyToConfirm: 0, needsIdentification: 0, noMatch: 0 }, readyToConfirm: [], needsIdentification: [], noMatch: [] };
+        }
+        inlineCards = <InlinePaymentCards data={groupedData} onStudentClick={handleStudentClick} />;
+      } else if (cardType === "overdue_list" && data.found && data.families?.length > 0) {
         inlineCards = <InlineOverdueCards families={data.families} onStudentClick={handleStudentClick} />;
+      } else if (cardType === "student_list" && data.found && data.students?.length > 0) {
+        inlineCards = <InlineStudentCards students={data.students} onStudentClick={handleStudentClick} />;
       }
     } catch {}
   }

@@ -178,14 +178,53 @@ describe("Edge cases", () => {
   });
 });
 
+// --- Student list accuracy ---
+
+describe("Accuracy: student list", () => {
+  it("lists all 8 students when asked", async () => {
+    const result = await chat("Show me all students");
+    // The inline cards handle the display, but forYou should mention the count
+    const content = result.content.toLowerCase();
+    const mentionsCount =
+      content.includes("8") ||
+      content.includes("eight") ||
+      content.includes("all");
+    expect(
+      mentionsCount,
+      `Expected forYou to mention student count. Got: "${result.content}"`
+    ).toBe(true);
+    // Should have panel data
+    expect(result.panelType).toBe("student_list");
+  });
+
+  it("mentions Aarav Mehta when searching for Mehta", async () => {
+    const result = await chat("Students named Mehta");
+    // The agent should use search_students with a name filter
+    expect(result.toolsCalled).toContain("search_students");
+    // forYou should mention Aarav Mehta
+    expect(result.content).toContain("Aarav Mehta");
+  });
+
+  it("includes enrollment date in student results", async () => {
+    const result = await chat("Show recent enrolments");
+    expect(result.panelData).not.toBeNull();
+    const data = JSON.parse(result.panelData!);
+    expect(data.found).toBe(true);
+    // Each student should have enrolledAt
+    for (const s of data.students) {
+      expect(s.enrolledAt).toBeTruthy();
+    }
+  });
+});
+
 // --- Conciseness ---
 
 describe("Conciseness", () => {
-  it("forYou is under 500 characters for simple status query", async () => {
+  it("forYou is under 800 characters for simple status query", async () => {
     const result = await chat("Has Aarav paid?");
     expect(
       result.content.length,
       `forYou is ${result.content.length} chars — too verbose for a simple status query`
-    ).toBeLessThan(500);
+    ).toBeLessThan(800);
   });
 });

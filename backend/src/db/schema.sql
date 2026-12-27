@@ -71,8 +71,10 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   role            TEXT NOT NULL CHECK (role IN ('user', 'agent')),
   content         TEXT NOT NULL,              -- the message text
   family_draft    TEXT,                       -- copyable message for the family (agent only)
-  panel_type      TEXT,                       -- e.g. 'student_detail', 'overdue_list', 'payment_review'
+  panel_type      TEXT,                       -- e.g. 'student_detail' (detail panel only)
   panel_data      TEXT,                       -- JSON blob for the detail panel
+  card_type       TEXT,                       -- e.g. 'overdue_list', 'payment_review' (inline chat cards)
+  card_data       TEXT,                       -- JSON blob for inline chat cards
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -103,6 +105,27 @@ CREATE TABLE IF NOT EXISTS overdue_notes (
   promise_date    TEXT,                 -- if the parent promised to pay by a date (YYYY-MM-DD)
   logged_by       TEXT NOT NULL DEFAULT 'hod',
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Parent portal tokens for magic-link auth
+CREATE TABLE IF NOT EXISTS parent_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token TEXT NOT NULL UNIQUE,
+  parent_id INTEGER NOT NULL REFERENCES parents(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT -- null = never expires
+);
+CREATE INDEX IF NOT EXISTS idx_parent_tokens_token ON parent_tokens(token);
+
+-- Screenshot uploads linked to payments
+CREATE TABLE IF NOT EXISTS screenshot_uploads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payment_id INTEGER REFERENCES payments(id),
+  file_path TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  analysis TEXT, -- JSON from LLM analysis
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'verified', 'suspicious', 'rejected')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 -- Indexes for common queries

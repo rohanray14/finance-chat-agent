@@ -70,6 +70,25 @@ const cases: ToolCase[] = [
     expectTools: ["search_by_payer"],
   },
 
+  // --- Student list / search ---
+  {
+    question: "Show me all students",
+    expectTools: ["search_students"],
+    expectNotTools: ["lookup_student"],
+  },
+  {
+    question: "Show recent enrolments",
+    expectTools: ["search_students"],
+  },
+  {
+    question: "Who signed up this month?",
+    expectTools: ["search_students"],
+  },
+  {
+    question: "Show me students named Mehta",
+    expectTools: ["search_students"],
+  },
+
   // --- Auto-matching ---
   {
     question: "Run matching on all payments",

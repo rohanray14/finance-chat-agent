@@ -15,6 +15,11 @@ router.post("/", async (req, res) => {
 
   // Resolve or create a conversation
   let convId = conversation_id;
+  if (convId) {
+    // Verify the conversation still exists
+    const exists = db.prepare("SELECT id FROM conversations WHERE id = ?").get(convId);
+    if (!exists) convId = null;
+  }
   if (!convId) {
     const result = db
       .prepare("INSERT INTO conversations (title) VALUES (?)")
@@ -46,13 +51,15 @@ router.post("/", async (req, res) => {
 
     // Save the agent's response
     db.prepare(
-      "INSERT INTO chat_messages (conversation_id, role, content, family_draft, panel_type, panel_data) VALUES (?, 'agent', ?, ?, ?, ?)"
+      "INSERT INTO chat_messages (conversation_id, role, content, family_draft, panel_type, panel_data, card_type, card_data) VALUES (?, 'agent', ?, ?, ?, ?, ?, ?)"
     ).run(
       convId,
       response.content,
       response.familyDraft,
       response.panelType,
-      response.panelData
+      response.panelData,
+      response.cardType,
+      response.cardData
     );
 
     // Touch updated_at
@@ -65,6 +72,8 @@ router.post("/", async (req, res) => {
       familyDraft: response.familyDraft,
       panelType: response.panelType,
       panelData: response.panelData,
+      cardType: response.cardType,
+      cardData: response.cardData,
     });
   } catch (error) {
     console.error("Agent error:", error);
@@ -85,7 +94,7 @@ router.get("/history", (req, res) => {
   if (convId) {
     const messages = db
       .prepare(
-        "SELECT id, role, content, family_draft, panel_type, panel_data, created_at FROM chat_messages WHERE conversation_id = ? ORDER BY created_at ASC"
+        "SELECT id, role, content, family_draft, panel_type, panel_data, card_type, card_data, created_at FROM chat_messages WHERE conversation_id = ? ORDER BY created_at ASC"
       )
       .all(convId);
     res.json(messages);
@@ -93,7 +102,7 @@ router.get("/history", (req, res) => {
     // Fallback: return all messages (backward compat)
     const messages = db
       .prepare(
-        "SELECT id, role, content, family_draft, panel_type, panel_data, created_at FROM chat_messages ORDER BY created_at ASC"
+        "SELECT id, role, content, family_draft, panel_type, panel_data, card_type, card_data, created_at FROM chat_messages ORDER BY created_at ASC"
       )
       .all();
     res.json(messages);

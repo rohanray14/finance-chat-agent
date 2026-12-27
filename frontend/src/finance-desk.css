@@ -64,6 +64,8 @@
 .sidebar-faq-item:hover { background: #e8effd; }
 .sidebar-faq-arrow { color: var(--blue); font-size: 14px; flex: none; }
 .message { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 15px; }
+.message.agent { }
+.message.agent .bubble { flex: 1; }
 .message.hod { justify-content: flex-end; }
 .chat-avatar { width: 29px; height: 29px; border-radius: 9px; color: var(--blue); background: #e1ebff; }
 .bubble { min-width: 0; padding: 13px 14px; border: 1px solid #dbe3f0; border-radius: 4px 15px 15px; background: #fff; box-shadow: 0 2px 4px #15376009; line-height: 1.55; }
@@ -177,6 +179,50 @@
 /* Inline error state */
 .inline-card-error { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; padding: 5px 8px; border-radius: 7px; background: #fcebee; color: #a1353f; font-size: 12px; font-weight: 600; }
 .inline-card-error button { border: none; background: none; color: #a1353f; font-weight: 700; text-decoration: underline; cursor: pointer; font-size: 12px; }
+
+/* Grouped review sections */
+.review-grouped { gap: 0; }
+.review-section { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.review-section + .review-section { margin-top: 8px; }
+.review-section-header { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border: none; background: #fbfcff; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink); text-align: left; transition: background 0.15s; }
+.review-section-header:hover { background: #f0f5ff; }
+.review-section-header svg { margin-left: auto; color: var(--muted); transition: transform 0.2s; }
+.review-section.expanded .review-section-header svg { transform: rotate(180deg); }
+.review-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; border-radius: 11px; font-size: 12px; font-weight: 700; padding: 0 6px; }
+.review-badge.strong { background: #e6f5eb; color: #17623c; }
+.review-badge.possible { background: #fff3d1; color: #72520b; }
+.review-badge.none { background: #fcebee; color: #a1353f; }
+.review-section-body { display: flex; flex-direction: column; gap: 1px; background: var(--line); }
+.review-section-body > div { background: #fff; }
+.review-section-body .inline-card { border: none; border-radius: 0; }
+
+/* Review card layout */
+.review-card-main { display: flex; align-items: center; gap: 8px; }
+.review-card-payment { flex: none; }
+.review-card-payment strong { font-size: 14px; font-weight: 700; }
+.review-card-from { display: block; font-size: 12px; color: var(--muted); }
+.review-card-arrow { color: var(--muted); font-size: 16px; font-weight: 300; flex: none; }
+.review-card-match { flex: 1; min-width: 0; }
+.review-card-match strong { font-size: 13px; }
+.review-card-match span { display: block; font-size: 12px; color: var(--muted); }
+.review-card-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.review-card-reason { color: #395d4e; }
+.review-card-others { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.inline-action.pick { background: #f0f5ff; border-color: #c0d0ee; color: #235fd2; }
+.inline-action.pick:hover:not(:disabled) { background: #dde8fc; }
+
+/* Student picker for manual matching */
+.student-picker { margin: 4px 0 8px; border: 1px solid var(--blue); border-radius: 10px; background: #fff; overflow: hidden; }
+.student-picker-header { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.student-picker-header input { flex: 1; border: none; outline: none; font-size: 13px; background: transparent; }
+.student-picker-cancel { border: none; background: none; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.student-picker-cancel:hover { color: var(--ink); }
+.student-picker-loading, .student-picker-empty { padding: 10px 12px; font-size: 12px; color: var(--muted); }
+.student-picker-student { padding: 6px 10px; }
+.student-picker-name { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.student-picker-name span { font-weight: 400; color: var(--muted); margin-left: 4px; }
+.student-picker-installment { display: block; width: 100%; padding: 6px 10px; margin: 2px 0; border: 1px solid var(--line); border-radius: 7px; background: #fbfcff; font-size: 12px; color: var(--ink); cursor: pointer; text-align: left; transition: background 0.15s, border-color 0.15s; }
+.student-picker-installment:hover { background: #e6f5eb; border-color: #bddccb; }
 
 /* Detail panel loading */
 .detail-loading { display: flex; align-items: center; justify-content: center; flex: 1; color: var(--muted); gap: 8px; }

@@ -27,9 +27,9 @@ export interface Conversation {
 
 const QUICK_QUERIES = [
   "Who's overdue this month?",
-  "Show recent payments",
   "Any unmatched payments?",
-  "New enrolments this term",
+  "Show recent enrolments",
+  "Show me all students",
 ];
 
 interface ConversationSidebarProps {

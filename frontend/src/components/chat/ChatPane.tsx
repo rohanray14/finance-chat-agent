@@ -11,6 +11,8 @@ interface Message {
   family_draft: string | null;
   panel_type: string | null;
   panel_data: string | null;
+  card_type: string | null;
+  card_data: string | null;
   created_at: string;
 }
 
@@ -77,6 +79,8 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
       family_draft: null,
       panel_type: null,
       panel_data: null,
+      card_type: null,
+      card_data: null,
       created_at: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, userMessage]);
@@ -106,10 +110,15 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
         family_draft: data.familyDraft,
         panel_type: data.panelType,
         panel_data: data.panelData,
+        card_type: data.cardType,
+        card_data: data.cardData,
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, agentMessage]);
-      onPanelUpdate(data.panelType, data.panelData);
+      // Only update the detail panel with student/payer detail data, never list data
+      if (data.panelType) {
+        onPanelUpdate(data.panelType, data.panelData);
+      }
     } catch {
       const errorMessage: Message = {
         id: Date.now() + 1,
@@ -118,6 +127,8 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
         family_draft: null,
         panel_type: null,
         panel_data: null,
+        card_type: null,
+        card_data: null,
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, errorMessage]);
@@ -148,18 +159,24 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
             Ask a question about payments, families, or students.
           </div>
         )}
-        {messages.map((msg) => (
+        {messages.map((msg) => {
+          // Backward compat: old messages stored list data in panel_type/panel_data
+          const listTypes = ["payment_review", "overdue_list", "student_list"];
+          const effectiveCardType = msg.card_type || (listTypes.includes(msg.panel_type || "") ? msg.panel_type : null);
+          const effectiveCardData = msg.card_data || (effectiveCardType === msg.panel_type ? msg.panel_data : null);
+          return (
           <MessageBubble
             key={msg.id}
             role={msg.role}
             content={msg.content}
             familyDraft={msg.family_draft}
-            panelType={msg.panel_type}
-            panelData={msg.panel_data}
+            cardType={effectiveCardType}
+            cardData={effectiveCardData}
             timestamp={msg.created_at}
             onPanelUpdate={onPanelUpdate}
           />
-        ))}
+          );
+        })}
         {loading && (
           <article className="message agent">
             <span className="chat-avatar"><Icon name="spark" size={16} /></span>

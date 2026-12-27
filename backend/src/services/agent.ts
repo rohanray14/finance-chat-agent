@@ -72,7 +72,7 @@ Good response:
 - When the HOD says they sent a reminder or copied it, use mark_reminder_sent to update the count.
 - When the HOD says a family promised to pay, use record_promise with the date. The family will be hidden from the overdue list until then.
 - When the HOD logs a note about a family, use log_overdue_note.
-- CRITICAL — for the review queue and overdue lists: the UI automatically renders interactive cards from the tool data. You MUST NOT list individual payments, students, or families in forYou. Instead, give ONLY a 1-2 sentence summary like "108 unmatched payments. 19 have high-confidence matches ready to confirm." Never enumerate items — the cards handle that.
+- CRITICAL — for the review queue and overdue lists: the UI automatically renders interactive cards from the tool data. You MUST NOT list individual payments, students, or families in forYou. Instead, give ONLY a 1-2 sentence summary using the summary counts from the tool result, e.g. "108 unmatched payments: 19 ready to confirm, 42 need identification, 47 have no match." Never enumerate items — the cards handle that.
 - When the HOD confirms a match, use confirm_match. After confirming, offer a forFamily message thanking the parent.
 - When the HOD says who a payer is (e.g. "R Mehta is Rajesh Mehta, Aarav's father"), use add_payer_note.
 - When the HOD is unsure, use escalate_to_finance.
@@ -87,6 +87,8 @@ interface AgentResponse {
   familyDraft: string | null;
   panelType: string | null;
   panelData: string | null;
+  cardType: string | null;
+  cardData: string | null;
   toolsCalled: string[];
 }
 
@@ -134,23 +136,30 @@ export async function chat(userMessage: string, conversationId?: number): Promis
   const toolsCalled: string[] = [];
 
   // Map tool names to panel types
+  // Only specific-detail tools update the detail panel.
+  // List tools (overdue, review queue, student list) only show inline cards in chat — they don't touch the detail panel.
   const toolToPanelType: Record<string, string> = {
     get_payment_status: "student_detail",
+    search_by_payer: "payer_detail",
+    setup_student: "student_setup",
+  };
+
+  // List tools still need their data passed for inline chat cards, but NOT for the detail panel
+  const listToolTypes: Record<string, string> = {
     get_overdue_families: "overdue_list",
     get_review_queue: "payment_review",
     run_auto_match: "payment_review",
-    search_by_payer: "payer_detail",
-    setup_student: "student_setup",
     search_students: "student_list",
   };
+  let lastListTool: string | null = null;
+  let lastListData: unknown = null;
 
   // Keep looping while Claude wants to use tools
   while (response.stop_reason === "tool_use") {
     // Find all tool use blocks in the response
     const toolUseBlocks = response.content.filter(
-      (block): block is Anthropic.ContentBlockParam & { type: "tool_use"; id: string; name: string; input: Record<string, unknown> } =>
-        block.type === "tool_use"
-    );
+      (block) => block.type === "tool_use"
+    ) as Array<{ type: "tool_use"; id: string; name: string; input: Record<string, unknown> }>;
 
     // Run each tool and collect results
     const toolResults: Anthropic.ToolResultBlockParam[] = toolUseBlocks.map(
@@ -160,17 +169,13 @@ export async function chat(userMessage: string, conversationId?: number): Promis
         const result = runTool(toolUse.name, toolUse.input);
         console.log(`Tool result:`, JSON.stringify(result, null, 2));
 
-        // Track if this tool has a panel type
-        // Specific-student tools (get_payment_status) take priority over list tools
-        const specificTools = ["get_payment_status", "setup_student", "search_by_payer"];
+        // Track panel data: detail tools update the right panel, list tools only feed inline chat cards
         if (toolToPanelType[toolUse.name]) {
-          const currentIsSpecific = lastPanelTool && specificTools.includes(lastPanelTool);
-          const newIsSpecific = specificTools.includes(toolUse.name);
-          // Only overwrite if: no panel yet, new tool is specific, or current isn't specific
-          if (!lastPanelTool || newIsSpecific || !currentIsSpecific) {
-            lastPanelTool = toolUse.name;
-            lastPanelData = result;
-          }
+          lastPanelTool = toolUse.name;
+          lastPanelData = result;
+        } else if (listToolTypes[toolUse.name]) {
+          lastListTool = toolUse.name;
+          lastListData = result;
         }
 
         return {
@@ -207,15 +212,21 @@ export async function chat(userMessage: string, conversationId?: number): Promis
   // Parse the JSON response
   const parsed = parseResponse(fullText);
 
-  // Determine panel type and data from the last tool call
+  // Detail panel: only specific-student tools
   const panelType = lastPanelTool ? toolToPanelType[lastPanelTool] : null;
   const panelData = lastPanelData ? JSON.stringify(lastPanelData) : null;
+
+  // Inline chat cards: list tools (overdue, review queue, student list)
+  const cardType = lastListTool ? listToolTypes[lastListTool] : null;
+  const cardData = lastListData ? JSON.stringify(lastListData) : null;
 
   return {
     content: parsed.forYou,
     familyDraft: parsed.forFamily,
     panelType,
     panelData,
+    cardType,
+    cardData,
     toolsCalled,
   };
 }
@@ -249,10 +260,7 @@ function parseResponse(text: string): {
 function logApiCall(input: string, response: Anthropic.Message) {
   const toolsCalled = response.content
     .filter((block) => block.type === "tool_use")
-    .map((block) => {
-      if (block.type === "tool_use") return block.name;
-      return "";
-    });
+    .map((block) => (block as { name: string }).name);
 
   db.prepare(
     "INSERT INTO audit_log (actor, action, details, source) VALUES ('system', 'api_call', ?, 'auto')"

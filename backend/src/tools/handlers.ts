@@ -184,6 +184,58 @@ function reminderTone(daysOverdue: number): "gentle" | "firm" | "escalation" {
   return "escalation";
 }
 
+export function getTopDebtors(input: { limit?: number }) {
+  const limit = input.limit || 20;
+
+  const rows = db
+    .prepare(
+      `SELECT s.id as student_id, s.name as student_name, s.course,
+              SUM(i.amount_paise) as total_owed_paise, fp.currency,
+              COUNT(i.id) as unpaid_count,
+              MIN(i.due_date) as earliest_due,
+              p.name as parent_name
+       FROM installments i
+       JOIN fee_plans fp ON fp.id = i.fee_plan_id
+       JOIN students s ON s.id = fp.student_id
+       LEFT JOIN parents p ON p.student_id = s.id AND p.is_payer = 1
+       WHERE i.status = 'unpaid'
+       GROUP BY s.id
+       ORDER BY total_owed_paise DESC
+       LIMIT ?`
+    )
+    .all(limit) as Array<{
+    student_id: number;
+    student_name: string;
+    course: string;
+    total_owed_paise: number;
+    currency: string;
+    unpaid_count: number;
+    earliest_due: string;
+    parent_name: string | null;
+  }>;
+
+  if (rows.length === 0) {
+    return { found: false, message: "No unpaid balances found" };
+  }
+
+  return {
+    found: true,
+    families: rows.map((r, i) => ({
+      rank: i + 1,
+      studentId: r.student_id,
+      studentName: r.student_name,
+      course: r.course,
+      totalOwed: formatMoney(r.total_owed_paise, r.currency),
+      totalOwedPaise: r.total_owed_paise,
+      currency: r.currency,
+      unpaidInstallments: r.unpaid_count,
+      earliestDue: formatDate(r.earliest_due),
+      parentName: r.parent_name || "Unknown",
+    })),
+    count: rows.length,
+  };
+}
+
 export function getOverdueFamilies() {
   const today = new Date().toISOString().split("T")[0];
 
@@ -518,6 +570,76 @@ export function setupStudent(input: SetupInput) {
   };
 }
 
+// =============================================================================
+// Search/list students
+// =============================================================================
+
+export function searchStudents(input: { name?: string; sort?: string; limit?: number }) {
+  const sort = input.sort || "recent";
+  const orderBy = sort === "alphabetical" ? "s.name ASC" : "s.created_at DESC";
+
+  let query = `
+    SELECT s.id, s.name, s.course, s.status, s.created_at,
+           fp.total_paise, fp.currency,
+           COALESCE(SUM(CASE WHEN i.status = 'paid' AND p.confirmation = 'in_the_bank' THEN i.amount_paise ELSE 0 END), 0) as paid_paise,
+           fp.total_paise - COALESCE(SUM(CASE WHEN i.status = 'paid' AND p.confirmation = 'in_the_bank' THEN i.amount_paise ELSE 0 END), 0) as owed_paise
+    FROM students s
+    LEFT JOIN fee_plans fp ON fp.student_id = s.id
+    LEFT JOIN installments i ON i.fee_plan_id = fp.id
+    LEFT JOIN payments p ON p.installment_id = i.id
+  `;
+
+  const params: unknown[] = [];
+  if (input.name) {
+    query += " WHERE s.name LIKE ? COLLATE NOCASE";
+    params.push(`%${input.name}%`);
+  }
+
+  query += ` GROUP BY s.id ORDER BY ${orderBy}`;
+
+  if (input.limit) {
+    query += " LIMIT ?";
+    params.push(input.limit);
+  }
+
+  const rows = db.prepare(query).all(...params) as Array<{
+    id: number;
+    name: string;
+    course: string;
+    status: string;
+    created_at: string;
+    total_paise: number | null;
+    currency: string | null;
+    paid_paise: number;
+    owed_paise: number;
+  }>;
+
+  if (rows.length === 0) {
+    return {
+      found: false,
+      message: input.name
+        ? `No students found matching "${input.name}"`
+        : "No students in the system",
+    };
+  }
+
+  return {
+    found: true,
+    count: rows.length,
+    students: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      course: r.course,
+      status: r.status,
+      enrolledAt: formatDate(r.created_at.split(" ")[0]),
+      totalFee: r.total_paise ? formatMoney(r.total_paise, r.currency || "INR") : null,
+      totalPaid: formatMoney(r.paid_paise, r.currency || "INR"),
+      totalOwed: formatMoney(r.owed_paise, r.currency || "INR"),
+      currency: r.currency || "INR",
+    })),
+  };
+}
+
 // Dispatch: given a tool name and input, run the right handler
 export function runTool(name: string, input: Record<string, unknown>): unknown {
   switch (name) {
@@ -550,7 +672,11 @@ export function runTool(name: string, input: Record<string, unknown>): unknown {
     case "escalate_to_finance":
       return escalateToFinance(input as { payment_id: number; note: string });
     case "setup_student":
-      return setupStudent(input as SetupInput);
+      return setupStudent(input as unknown as SetupInput);
+    case "get_top_debtors":
+      return getTopDebtors(input as { limit?: number });
+    case "search_students":
+      return searchStudents(input as { name?: string; sort?: string; limit?: number });
     default:
       return { error: `Unknown tool: ${name}` };
   }
@@ -558,35 +684,56 @@ export function runTool(name: string, input: Record<string, unknown>): unknown {
 
 function runAutoMatchHandler() {
   const { matched, reviewQueue } = runAutoMatch();
-  const formatMoney2 = (paise: number, currency: string) => formatMoney(paise, currency);
-  return {
-    matched: matched.map((m) => ({
-      paymentId: m.paymentId,
-      amount: formatMoney2(m.amount_paise, m.currency),
-      payerName: m.payerName || "(no payer name)",
-      matchedTo: m.matchedTo ? {
-        studentName: m.matchedTo.studentName,
-        installmentNumber: m.matchedTo.installmentNumber,
-        reason: m.matchedTo.reason,
-        method: m.matchedTo.method,
-      } : null,
-    })),
-    reviewQueue: reviewQueue.map((r) => ({
+
+  // After auto-matching, return the remaining review queue in grouped format
+  // (same structure as getReviewQueue)
+  const readyToConfirm: unknown[] = [];
+  const needsIdentification: unknown[] = [];
+  const noMatch: unknown[] = [];
+
+  for (const r of reviewQueue) {
+    const topScore = r.candidates.length > 0 ? r.candidates[0].score : 0;
+    const confidence = confidenceLabel(topScore);
+    const item = {
       paymentId: r.paymentId,
-      amount: formatMoney2(r.amount_paise, r.currency),
-      payerName: r.payerName || "(no payer name)",
-      rejectReason: r.rejectReason,
-      candidates: r.candidates.slice(0, 3).map((c) => ({
+      amount: formatMoney(r.amount_paise, r.currency),
+      payerName: r.payerName || null,
+      confidence,
+      suggestion: r.candidates.length > 0 ? {
+        studentName: r.candidates[0].studentName,
+        studentId: r.candidates[0].studentId,
+        installmentId: r.candidates[0].installmentId,
+        installmentNumber: r.candidates[0].installmentNumber,
+        score: r.candidates[0].score,
+        reason: friendlyReason(r.candidates[0].reason),
+      } : null,
+      otherCandidates: r.candidates.slice(1, 4).map((c) => ({
         studentName: c.studentName,
+        studentId: c.studentId,
+        installmentId: c.installmentId,
         installmentNumber: c.installmentNumber,
         score: c.score,
-        reason: c.reason,
+        reason: friendlyReason(c.reason),
       })),
-    })),
+    };
+    if (confidence === "strong") readyToConfirm.push(item);
+    else if (confidence === "possible") needsIdentification.push(item);
+    else noMatch.push(item);
+  }
+
+  return {
+    found: true,
+    autoMatched: matched.length,
     summary: {
+      total: reviewQueue.length,
       autoMatched: matched.length,
-      needsReview: reviewQueue.length,
+      readyToConfirm: readyToConfirm.length,
+      needsIdentification: needsIdentification.length,
+      noMatch: noMatch.length,
     },
+    readyToConfirm,
+    needsIdentification,
+    noMatch,
   };
 }
 
@@ -606,6 +753,24 @@ interface UnmatchedPaymentRow {
   escalated_to: string | null;
 }
 
+function confidenceLabel(score: number): "strong" | "possible" | "none" {
+  if (score >= 0.7) return "strong";
+  if (score > 0) return "possible";
+  return "none";
+}
+
+function friendlyReason(reason: string): string {
+  // Strip internal jargon, keep it simple
+  if (reason.includes("Known payer") && reason.includes("exact amount")) return "Known payer, exact amount";
+  if (reason.includes("partially matches")) return "Payer name partially matches";
+  if (reason.includes("Common surname")) return "Common surname — multiple families";
+  if (reason.includes("Surname match")) return "Surname match, exact amount";
+  if (reason.includes("matches student name")) return "Payer name matches student";
+  if (reason.includes("Amount matches but no payer")) return "Amount matches, unknown payer";
+  if (reason.includes("no payer name")) return "No payer name on payment";
+  return reason;
+}
+
 export function getReviewQueue() {
   const payments = db
     .prepare(
@@ -620,24 +785,31 @@ export function getReviewQueue() {
     return { found: false, message: "No payments in review queue" };
   }
 
-  // Score each payment to get suggestions
-  const items = payments.map((p) => {
+  // Score each payment and group by confidence
+  const readyToConfirm: unknown[] = [];
+  const needsIdentification: unknown[] = [];
+  const noMatch: unknown[] = [];
+
+  for (const p of payments) {
     const result = scorePayment(p);
-    return {
+    const topScore = result.candidates.length > 0 ? result.candidates[0].score : 0;
+    const confidence = confidenceLabel(topScore);
+
+    const item = {
       paymentId: p.id,
       amount: formatMoney(p.amount_paise, p.currency),
-      payerName: p.payer_name || "(no payer name)",
+      payerName: p.payer_name || null,
       source: p.source,
       confirmation: p.confirmation,
       receivedAt: formatDate(p.received_at.split("T")[0]),
-      rejectReason: result.rejectReason,
+      confidence,
       suggestion: result.candidates.length > 0 ? {
         studentName: result.candidates[0].studentName,
         studentId: result.candidates[0].studentId,
         installmentId: result.candidates[0].installmentId,
         installmentNumber: result.candidates[0].installmentNumber,
         score: result.candidates[0].score,
-        reason: result.candidates[0].reason,
+        reason: friendlyReason(result.candidates[0].reason),
       } : null,
       otherCandidates: result.candidates.slice(1, 4).map((c) => ({
         studentName: c.studentName,
@@ -645,12 +817,27 @@ export function getReviewQueue() {
         installmentId: c.installmentId,
         installmentNumber: c.installmentNumber,
         score: c.score,
-        reason: c.reason,
+        reason: friendlyReason(c.reason),
       })),
     };
-  });
 
-  return { found: true, payments: items };
+    if (confidence === "strong") readyToConfirm.push(item);
+    else if (confidence === "possible") needsIdentification.push(item);
+    else noMatch.push(item);
+  }
+
+  return {
+    found: true,
+    summary: {
+      total: payments.length,
+      readyToConfirm: readyToConfirm.length,
+      needsIdentification: needsIdentification.length,
+      noMatch: noMatch.length,
+    },
+    readyToConfirm,
+    needsIdentification,
+    noMatch,
+  };
 }
 
 export function confirmMatch(input: { payment_id: number; installment_id: number }) {
