@@ -23,6 +23,7 @@ export default function App() {
   const [panelType, setPanelType] = useState<string | null>(null);
   const [panelData, setPanelData] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<"chat" | "details">("chat");
+  const [pendingQuery, setPendingQuery] = useState<string | null>(null);
 
   const loadConversations = useCallback(async () => {
     try {
@@ -87,6 +88,24 @@ export default function App() {
     loadConversations();
   };
 
+  const handleQuickQuery = async (query: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/conversations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "New conversation" }),
+      });
+      const data = await res.json();
+      setActiveConvId(data.id);
+      setPanelType(null);
+      setPanelData(null);
+      setPendingQuery(query);
+      loadConversations();
+    } catch {
+      console.error("Failed to create conversation for quick query");
+    }
+  };
+
   return (
     <div className="desk">
       <header className="topbar">
@@ -109,6 +128,7 @@ export default function App() {
           onSelect={handleSelectConversation}
           onNew={handleNewConversation}
           onDelete={handleDeleteConversation}
+          onQuickQuery={handleQuickQuery}
         />
         <div className="main-content">
           <div className="mobile-switch" role="group" aria-label="Workspace view">
@@ -121,6 +141,8 @@ export default function App() {
                 conversationId={activeConvId}
                 onPanelUpdate={handlePanelUpdate}
                 onConversationCreated={handleConversationCreated}
+                pendingQuery={pendingQuery}
+                onPendingQueryConsumed={() => setPendingQuery(null)}
               />
             </section>
             <section className="pane details-pane" aria-labelledby="details-title">

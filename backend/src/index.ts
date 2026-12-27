@@ -67,6 +67,13 @@ app.post("/api/payments/escalate", (req, res) => {
   res.json(result);
 });
 
+// Get a student's payment status (called when clicking a card)
+app.get("/api/students/:id/status", (req, res) => {
+  const { getPaymentStatus } = require("./tools/handlers");
+  const result = getPaymentStatus({ student_id: parseInt(req.params.id) });
+  res.json(result);
+});
+
 // Get the review queue (called to refresh the panel after actions)
 app.get("/api/payments/review", (_req, res) => {
   const { getReviewQueue } = require("./tools/handlers");

@@ -22,12 +22,20 @@ export interface Conversation {
   updated_at: string;
 }
 
+const QUICK_QUERIES = [
+  "Who's overdue this month?",
+  "Show recent payments",
+  "Any unmatched payments?",
+  "New enrolments this term",
+];
+
 interface ConversationSidebarProps {
   conversations: Conversation[];
   activeId: number | null;
   onSelect: (id: number) => void;
   onNew: () => void;
   onDelete: (id: number) => void;
+  onQuickQuery?: (query: string) => void;
 }
 
 export default function ConversationSidebar({
@@ -36,6 +44,7 @@ export default function ConversationSidebar({
   onSelect,
   onNew,
   onDelete,
+  onQuickQuery,
 }: ConversationSidebarProps) {
   const [hoveredId, setHoveredId] = useState<number | null>(null);
 
@@ -83,6 +92,15 @@ export default function ConversationSidebar({
         <button className="sidebar-new-btn" onClick={onNew} aria-label="New conversation">
           <Icon name="plus" size={18} />
         </button>
+      </div>
+      <div className="sidebar-faq">
+        <div className="sidebar-group-label">Quick queries</div>
+        {QUICK_QUERIES.map((q) => (
+          <button key={q} className="sidebar-faq-item" onClick={() => onQuickQuery?.(q)}>
+            <span className="sidebar-faq-arrow">→</span>
+            {q}
+          </button>
+        ))}
       </div>
       <div className="sidebar-list">
         {conversations.length === 0 && (

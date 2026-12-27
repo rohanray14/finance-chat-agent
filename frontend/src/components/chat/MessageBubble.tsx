@@ -23,6 +23,7 @@ interface MessageBubbleProps {
   panelType: string | null;
   panelData: string | null;
   timestamp: string;
+  onPanelUpdate?: (panelType: string | null, panelData: string | null) => void;
 }
 
 // --- Draft component (unchanged) ---
@@ -100,7 +101,19 @@ function confirmationLabel(c: string): string {
   return labels[c] || c;
 }
 
-function InlinePaymentCards({ payments }: { payments: ReviewPayment[] }) {
+async function fetchStudentProfile(studentId: number, onPanelUpdate: (type: string | null, data: string | null) => void) {
+  try {
+    const res = await fetch(`http://localhost:3001/api/students/${studentId}/status`);
+    const data = await res.json();
+    if (data.found) {
+      onPanelUpdate("student_detail", JSON.stringify(data));
+    }
+  } catch {
+    console.error("Failed to load student profile");
+  }
+}
+
+function InlinePaymentCards({ payments, onStudentClick }: { payments: ReviewPayment[]; onStudentClick?: (studentId: number) => void }) {
   const [actionStatus, setActionStatus] = useState<Record<number, string>>({});
 
   const handleConfirm = async (paymentId: number, installmentId: number) => {
@@ -167,7 +180,12 @@ function InlinePaymentCards({ payments }: { payments: ReviewPayment[] }) {
               <div className="inline-card-suggestion">
                 <Icon name="mark" size={14} />
                 <span>
-                  <strong>{p.suggestion.studentName}</strong> — Payment {p.suggestion.installmentNumber}
+                  <strong
+                    className={onStudentClick ? "clickable-name" : ""}
+                    onClick={() => onStudentClick?.(p.suggestion!.studentId)}
+                  >
+                    {p.suggestion.studentName}
+                  </strong> — Payment {p.suggestion.installmentNumber}
                   <span className="inline-card-reason">{p.suggestion.reason}</span>
                 </span>
               </div>
@@ -242,7 +260,7 @@ interface OverdueFamily {
   latestNote: string | null;
 }
 
-function InlineOverdueCards({ families }: { families: OverdueFamily[] }) {
+function InlineOverdueCards({ families, onStudentClick }: { families: OverdueFamily[]; onStudentClick?: (studentId: number) => void }) {
   const [actionStatus, setActionStatus] = useState<Record<number, string>>({});
 
   const handleMarkSent = async (studentId: number, installmentId: number) => {
@@ -276,7 +294,10 @@ function InlineOverdueCards({ families }: { families: OverdueFamily[] }) {
         const status = actionStatus[f.installmentId];
         return (
           <div key={f.installmentId} className="inline-card">
-            <div className="inline-card-header">
+            <div
+              className={`inline-card-header ${onStudentClick ? "clickable-card" : ""}`}
+              onClick={() => onStudentClick?.(f.studentId)}
+            >
               <div>
                 <strong>{f.studentName}</strong>
                 <span className="inline-card-meta">{f.course}</span>
@@ -325,11 +346,15 @@ function InlineOverdueCards({ families }: { families: OverdueFamily[] }) {
 
 // --- Main bubble component ---
 
-export default function MessageBubble({ role, content, familyDraft, panelType, panelData, timestamp }: MessageBubbleProps) {
+export default function MessageBubble({ role, content, familyDraft, panelType, panelData, timestamp, onPanelUpdate }: MessageBubbleProps) {
   const isAgent = role === "agent";
   const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(timestamp));
 
   // Parse panel data for inline cards
+  const handleStudentClick = onPanelUpdate
+    ? (studentId: number) => fetchStudentProfile(studentId, onPanelUpdate)
+    : undefined;
+
   let inlineCards: React.ReactNode = null;
   if (isAgent && panelType && panelData) {
     try {
@@ -343,9 +368,9 @@ export default function MessageBubble({ role, content, familyDraft, panelType, p
           suggestion: p.suggestion ?? null,
           rejectReason: p.rejectReason ?? null,
         }));
-        inlineCards = <InlinePaymentCards payments={normalized} />;
+        inlineCards = <InlinePaymentCards payments={normalized} onStudentClick={handleStudentClick} />;
       } else if (panelType === "overdue_list" && data.found && data.families?.length > 0) {
-        inlineCards = <InlineOverdueCards families={data.families} />;
+        inlineCards = <InlineOverdueCards families={data.families} onStudentClick={handleStudentClick} />;
       }
     } catch {}
   }
