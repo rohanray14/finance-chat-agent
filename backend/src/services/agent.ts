@@ -160,9 +160,16 @@ export async function chat(userMessage: string, conversationId?: number): Promis
         console.log(`Tool result:`, JSON.stringify(result, null, 2));
 
         // Track if this tool has a panel type
+        // Specific-student tools (get_payment_status) take priority over list tools
+        const specificTools = ["get_payment_status", "setup_student", "search_by_payer"];
         if (toolToPanelType[toolUse.name]) {
-          lastPanelTool = toolUse.name;
-          lastPanelData = result;
+          const currentIsSpecific = lastPanelTool && specificTools.includes(lastPanelTool);
+          const newIsSpecific = specificTools.includes(toolUse.name);
+          // Only overwrite if: no panel yet, new tool is specific, or current isn't specific
+          if (!lastPanelTool || newIsSpecific || !currentIsSpecific) {
+            lastPanelTool = toolUse.name;
+            lastPanelData = result;
+          }
         }
 
         return {
