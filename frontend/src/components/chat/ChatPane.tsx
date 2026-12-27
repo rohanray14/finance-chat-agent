@@ -24,21 +24,28 @@ function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number })
 }
 
 interface ChatPaneProps {
+  conversationId: number | null;
   onPanelUpdate: (panelType: string | null, panelData: string | null) => void;
+  onConversationCreated: (id: number) => void;
 }
 
-export default function ChatPane({ onPanelUpdate }: ChatPaneProps) {
+export default function ChatPane({ conversationId, onPanelUpdate, onConversationCreated }: ChatPaneProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  // Load messages when conversation changes
   useEffect(() => {
-    fetch(`${API_URL}/history`)
-      .then((res) => res.json())
-      .then((data) => setMessages(data))
-      .catch(() => console.error("Failed to load chat history"));
-  }, []);
+    if (conversationId) {
+      fetch(`${API_URL}/history?conversation_id=${conversationId}`)
+        .then((res) => res.json())
+        .then((data) => setMessages(data))
+        .catch(() => console.error("Failed to load chat history"));
+    } else {
+      setMessages([]);
+    }
+  }, [conversationId]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -63,9 +70,17 @@ export default function ChatPane({ onPanelUpdate }: ChatPaneProps) {
       const res = await fetch(API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: trimmed }),
+        body: JSON.stringify({
+          message: trimmed,
+          conversation_id: conversationId,
+        }),
       });
       const data = await res.json();
+
+      // If this was a new conversation, notify parent of the created ID
+      if (!conversationId && data.conversation_id) {
+        onConversationCreated(data.conversation_id);
+      }
 
       const agentMessage: Message = {
         id: Date.now() + 1,

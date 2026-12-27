@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import db from "./db/connection";
 import chatRouter from "./routes/chat";
+import conversationsRouter from "./routes/conversations";
 
 const app = express();
 const PORT = 3001;
@@ -26,6 +27,9 @@ app.get("/api/students", (_req, res) => {
 
 // Chat routes
 app.use("/api/chat", chatRouter);
+
+// Conversation routes
+app.use("/api/conversations", conversationsRouter);
 
 // Mark reminder sent (called from the detail panel button)
 app.post("/api/overdue/mark-sent", (req, res) => {

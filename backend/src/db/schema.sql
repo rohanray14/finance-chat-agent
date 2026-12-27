@@ -58,14 +58,22 @@ CREATE TABLE IF NOT EXISTS payments (
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS chat_messages (
+CREATE TABLE IF NOT EXISTS conversations (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  role          TEXT NOT NULL CHECK (role IN ('user', 'agent')),
-  content       TEXT NOT NULL,              -- the message text
-  family_draft  TEXT,                       -- copyable message for the family (agent only)
-  panel_type    TEXT,                       -- e.g. 'student_detail', 'overdue_list', 'payment_review'
-  panel_data    TEXT,                       -- JSON blob for the detail panel
-  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  title         TEXT NOT NULL DEFAULT 'New conversation',
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id INTEGER REFERENCES conversations(id),
+  role            TEXT NOT NULL CHECK (role IN ('user', 'agent')),
+  content         TEXT NOT NULL,              -- the message text
+  family_draft    TEXT,                       -- copyable message for the family (agent only)
+  panel_type      TEXT,                       -- e.g. 'student_detail', 'overdue_list', 'payment_review'
+  panel_data      TEXT,                       -- JSON blob for the detail panel
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -105,5 +113,6 @@ CREATE INDEX IF NOT EXISTS idx_installments_status ON installments(status);
 CREATE INDEX IF NOT EXISTS idx_payments_installment ON payments(installment_id);
 CREATE INDEX IF NOT EXISTS idx_payments_payer ON payments(payer_name);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(created_at);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation ON chat_messages(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_reminders_student ON reminders(student_id);
 CREATE INDEX IF NOT EXISTS idx_overdue_notes_student ON overdue_notes(student_id);

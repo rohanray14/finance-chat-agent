@@ -20,7 +20,18 @@ db.pragma("journal_mode = WAL");
 // Enable foreign keys (SQLite has them off by default)
 db.pragma("foreign_keys = ON");
 
-// Run schema
+// Migration: add conversation_id to chat_messages if the table already exists without it
+const tableExists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='chat_messages'").get();
+if (tableExists) {
+  const hasConvCol = db.prepare("PRAGMA table_info(chat_messages)").all() as Array<{ name: string }>;
+  if (!hasConvCol.some((col) => col.name === "conversation_id")) {
+    // Create conversations table first so the FK reference works
+    db.exec("CREATE TABLE IF NOT EXISTS conversations (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT 'New conversation', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))");
+    db.exec("ALTER TABLE chat_messages ADD COLUMN conversation_id INTEGER REFERENCES conversations(id)");
+  }
+}
+
+// Run schema (creates tables if they don't exist, adds indexes)
 const schema = fs.readFileSync(SCHEMA_PATH, "utf-8");
 db.exec(schema);
 

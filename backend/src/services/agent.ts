@@ -77,13 +77,15 @@ interface AgentResponse {
   panelData: string | null;
 }
 
-export async function chat(userMessage: string): Promise<AgentResponse> {
+export async function chat(userMessage: string, conversationId?: number): Promise<AgentResponse> {
   // Load recent conversation history so Claude has context
-  const history = db
-    .prepare(
-      "SELECT role, content FROM chat_messages ORDER BY created_at DESC LIMIT 20"
-    )
-    .all() as Array<{ role: string; content: string }>;
+  const historyQuery = conversationId
+    ? "SELECT role, content FROM chat_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 20"
+    : "SELECT role, content FROM chat_messages ORDER BY created_at DESC LIMIT 20";
+  const history = (conversationId
+    ? db.prepare(historyQuery).all(conversationId)
+    : db.prepare(historyQuery).all()
+  ) as Array<{ role: string; content: string }>;
 
   // Build messages: history (oldest first) + current message
   const messages: Anthropic.MessageParam[] = [];

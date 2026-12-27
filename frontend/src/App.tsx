@@ -1,7 +1,11 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import ConversationSidebar from "./components/chat/ConversationSidebar";
+import type { Conversation } from "./components/chat/ConversationSidebar";
 import ChatPane from "./components/chat/ChatPane";
 import DetailPanel from "./components/panels/DetailPanel";
 import "./finance-desk.css";
+
+const API_BASE = "http://localhost:3001/api";
 
 const glyphs = {
   school: "M3 22h18M6 22V9l6-5 6 5v13M10 22v-5h4v5M12 4V2m0 0h5l-1 2h-4M9 12h.01M15 12h.01",
@@ -14,15 +18,62 @@ function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number })
 }
 
 export default function App() {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConvId, setActiveConvId] = useState<number | null>(null);
   const [panelType, setPanelType] = useState<string | null>(null);
   const [panelData, setPanelData] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<"chat" | "details">("chat");
+
+  const loadConversations = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/conversations`);
+      const data = await res.json();
+      setConversations(data);
+    } catch {
+      console.error("Failed to load conversations");
+    }
+  }, []);
+
+  useEffect(() => {
+    loadConversations();
+  }, [loadConversations]);
 
   const handlePanelUpdate = (type: string | null, data: string | null) => {
     if (type && data) {
       setPanelType(type);
       setPanelData(data);
     }
+  };
+
+  const handleNewConversation = () => {
+    setActiveConvId(null);
+    setPanelType(null);
+    setPanelData(null);
+  };
+
+  const handleSelectConversation = (id: number) => {
+    setActiveConvId(id);
+    setPanelType(null);
+    setPanelData(null);
+  };
+
+  const handleDeleteConversation = async (id: number) => {
+    try {
+      await fetch(`${API_BASE}/conversations/${id}`, { method: "DELETE" });
+      if (activeConvId === id) {
+        setActiveConvId(null);
+        setPanelType(null);
+        setPanelData(null);
+      }
+      loadConversations();
+    } catch {
+      console.error("Failed to delete conversation");
+    }
+  };
+
+  const handleConversationCreated = (id: number) => {
+    setActiveConvId(id);
+    loadConversations();
   };
 
   return (
@@ -40,25 +91,31 @@ export default function App() {
           <span className="hod-avatar" aria-label="Head of Department">HD</span>
         </div>
       </header>
-      <main className="workspace">
-        <div className="workspace-heading">
-          <div>
-            <div className="eyebrow">SCHOOL OPERATIONS</div>
-            <h1>Finance workspace</h1>
-            <p>Review student payments and prepare family updates in one place.</p>
+      <main className="app-body">
+        <ConversationSidebar
+          conversations={conversations}
+          activeId={activeConvId}
+          onSelect={handleSelectConversation}
+          onNew={handleNewConversation}
+          onDelete={handleDeleteConversation}
+        />
+        <div className="main-content">
+          <div className="mobile-switch" role="group" aria-label="Workspace view">
+            <button type="button" aria-pressed={mobilePane === "chat"} onClick={() => setMobilePane("chat")}><Icon name="spark" /> Chat</button>
+            <button type="button" aria-pressed={mobilePane === "details"} onClick={() => setMobilePane("details")}><Icon name="person" /> Details</button>
           </div>
-        </div>
-        <div className="mobile-switch" role="group" aria-label="Workspace view">
-          <button type="button" aria-pressed={mobilePane === "chat"} onClick={() => setMobilePane("chat")}><Icon name="spark" /> Chat</button>
-          <button type="button" aria-pressed={mobilePane === "details"} onClick={() => setMobilePane("details")}><Icon name="person" /> Details</button>
-        </div>
-        <div className="split-view" data-mobile-pane={mobilePane}>
-          <section className="pane chat-pane" aria-labelledby="chat-title">
-            <ChatPane onPanelUpdate={handlePanelUpdate} />
-          </section>
-          <section className="pane details-pane" aria-labelledby="details-title">
-            <DetailPanel panelType={panelType} panelData={panelData} onPanelUpdate={handlePanelUpdate} />
-          </section>
+          <div className="split-view" data-mobile-pane={mobilePane}>
+            <section className="pane chat-pane" aria-labelledby="chat-title">
+              <ChatPane
+                conversationId={activeConvId}
+                onPanelUpdate={handlePanelUpdate}
+                onConversationCreated={handleConversationCreated}
+              />
+            </section>
+            <section className="pane details-pane" aria-labelledby="details-title">
+              <DetailPanel panelType={panelType} panelData={panelData} onPanelUpdate={handlePanelUpdate} />
+            </section>
+          </div>
         </div>
       </main>
     </div>

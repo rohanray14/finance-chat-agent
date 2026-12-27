@@ -11,6 +11,7 @@ beforeAll(() => {
 
   db.exec("DELETE FROM audit_log");
   db.exec("DELETE FROM chat_messages");
+  try { db.exec("DELETE FROM conversations"); } catch {}
   db.exec("DELETE FROM payments");
   db.exec("DELETE FROM installments");
   db.exec("DELETE FROM fee_plans");
