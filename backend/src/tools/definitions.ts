@@ -38,7 +38,7 @@ const tools: Anthropic.Tool[] = [
   {
     name: "get_overdue_families",
     description:
-      "Get all families with overdue installments. Returns a ranked list sorted by amount owed multiplied by days overdue. Each entry includes the student, amount owed, days overdue, and reminder history. An installment is overdue if it's unpaid and past its due date.",
+      "Get ALL families with overdue installments as a full list. ONLY use this when the HOD asks to see the overdue list as a whole (e.g. 'who is overdue?', 'show overdue families'). NEVER use this when asking about a specific student by name — use lookup_student instead. Returns a ranked list sorted by amount owed multiplied by days overdue.",
     input_schema: {
       type: "object" as const,
       properties: {},
@@ -269,6 +269,45 @@ const tools: Anthropic.Tool[] = [
         "student_name", "course", "fee_amount", "currency", "gst_rate",
         "num_installments", "first_due_date", "payer_name", "payer_relationship",
       ],
+    },
+  },
+  {
+    name: "get_top_debtors",
+    description:
+      "Get families ranked by total amount owed (unpaid installments). Use this when the HOD asks 'who owes the most', 'biggest outstanding balances', 'top debtors', or 'which families owe the most'. Returns families sorted by total unpaid amount, highest first.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        limit: {
+          type: "number",
+          description: "Max number of families to return. Default 20.",
+        },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "search_students",
+    description:
+      "Search and list students. Use this when the user asks about students in general: 'show all students', 'recent enrolments', 'students named Mehta', 'who signed up this month', 'list students'. Returns each student's name, course, enrollment date, and balance summary. Without a name filter, returns all students sorted by enrollment date (newest first).",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        name: {
+          type: "string",
+          description: "Optional name filter (partial match). E.g. 'Mehta', 'Shetty'",
+        },
+        sort: {
+          type: "string",
+          enum: ["recent", "alphabetical"],
+          description: "Sort order: 'recent' (newest enrolment first, default) or 'alphabetical'",
+        },
+        limit: {
+          type: "number",
+          description: "Max number of students to return. Default is all.",
+        },
+      },
+      required: [],
     },
   },
 ];
