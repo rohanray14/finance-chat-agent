@@ -114,14 +114,6 @@ interface StudentSearchResult {
   due_date: string;
 }
 
-function sourceLabel(source: string): string {
-  const labels: Record<string, string> = {
-    neft: "NEFT", stripe: "Stripe", razorpay: "Razorpay",
-    payglocal: "PayGlocal", cash: "Cash", screenshot: "Screenshot",
-  };
-  return labels[source] || source;
-}
-
 async function fetchStudentProfile(studentId: number, onPanelUpdate: (type: string | null, data: string | null) => void) {
   onPanelUpdate("student_detail_loading", JSON.stringify({ loading: true }));
   try {
@@ -281,43 +273,49 @@ function InlinePaymentCards({ data, onStudentClick }: {
                   const isError = status?.startsWith("error:");
 
                   return (
-                    <div key={p.paymentId} className={`review-row ${isDone ? "done" : ""}`}>
-                      {/* Single compact row: amount · payer → student · actions */}
+                    <div
+                      key={p.paymentId}
+                      className={`review-row ${isDone ? "done" : ""} ${!isDone && p.suggestion && onStudentClick ? "clickable-card" : ""}`}
+                      onClick={() => { if (!isDone && p.suggestion && onStudentClick) onStudentClick(p.suggestion.studentId); }}
+                    >
                       <div className="review-row-main">
-                        <strong className="review-row-amount">{p.amount}</strong>
-                        <span className="review-row-payer">{p.payerName || "unknown"}</span>
+                        <span className="review-row-amount">{p.amount}</span>
+                        <span className="review-row-payer">{p.payerName || "unknown payer"}</span>
                         {p.suggestion && !isDone && (
                           <>
                             <span className="review-row-arrow">→</span>
-                            <span
-                              className={onStudentClick ? "review-row-student clickable-name" : "review-row-student"}
-                              onClick={(e) => { e.stopPropagation(); onStudentClick?.(p.suggestion!.studentId); }}
-                            >
-                              {p.suggestion.studentName}
-                            </span>
+                            <span className="review-row-student">{p.suggestion.studentName}</span>
                           </>
                         )}
                       </div>
-                      <div className="review-row-actions">
+                      {/* Show reason for yellow/red sections */}
+                      {p.suggestion?.reason && section.badge !== "strong" && !isDone && (
+                        <div className="review-row-reason">{p.suggestion.reason}</div>
+                      )}
+                      {!p.suggestion && !isDone && p.confidence === "none" && (
+                        <div className="review-row-reason">No matching student found for this amount</div>
+                      )}
+                      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+                      <div className="review-row-actions" onClick={(e) => e.stopPropagation()}>
                         {isError ? (
                           <span className="review-row-error">{status!.slice(6)}</span>
                         ) : isDone ? (
                           <span className={`review-row-done ${status}`}>
-                            <Icon name="check" size={12} />
+                            <Icon name="check" size={14} />
                             {status === "confirmed" ? "Matched" : "Escalated"}
                           </span>
                         ) : (
                           <>
                             {p.suggestion && (
                               <button className="review-btn confirm" onClick={() => handleConfirm(p.paymentId, p.suggestion!.installmentId)} disabled={status === "confirming"}>
-                                <Icon name="check" size={12} /> {status === "confirming" ? "..." : "Confirm"}
+                                <Icon name="check" size={14} /> {status === "confirming" ? "..." : "Confirm match"}
                               </button>
                             )}
                             <button className="review-btn pick" onClick={() => setPickerFor(pickerFor === p.paymentId ? null : p.paymentId)}>
-                              <Icon name="search" size={12} />
+                              <Icon name="search" size={14} /> Pick student
                             </button>
                             <button className="review-btn escalate" onClick={() => handleEscalate(p.paymentId)} disabled={status === "escalating"}>
-                              <Icon name="send" size={12} />
+                              <Icon name="send" size={14} /> Escalate
                             </button>
                           </>
                         )}
@@ -442,7 +440,7 @@ function InlineStudentCards({ students, onStudentClick }: {
   const remaining = filtered.length - visibleCount;
 
   return (
-    <div className="inline-cards">
+    <div className="inline-cards compact-list">
       {students.length > PAGE_SIZE && (
         <div className="inline-card-search">
           <Icon name="search" size={14} />
@@ -456,30 +454,18 @@ function InlineStudentCards({ students, onStudentClick }: {
       {visible.map((s) => (
         <div
           key={s.id}
-          className={`inline-card ${onStudentClick ? "clickable-card" : ""}`}
+          className={`compact-row ${onStudentClick ? "clickable-card" : ""}`}
           onClick={() => onStudentClick?.(s.id)}
         >
-          <div className="inline-card-header">
-            <div>
-              <strong>{s.name}</strong>
-              <span className="inline-card-meta">{s.course}</span>
-            </div>
-            <div className="inline-card-amount">
-              {s.totalFee && <strong>{s.totalFee}</strong>}
-              <span className={`status ${s.totalOwed === "₹0" || s.totalOwed === "AED0" ? "paid" : "unpaid"}`}>
-                {s.totalOwed === "₹0" || s.totalOwed === "AED0" ? "Paid up" : `${s.totalOwed} owed`}
-              </span>
-            </div>
-          </div>
-          <div className="inline-card-meta" style={{ marginTop: 4 }}>
-            Enrolled {s.enrolledAt}
-            {s.totalPaid !== "₹0" && s.totalPaid !== "AED0" && ` · ${s.totalPaid} paid`}
-          </div>
+          <strong>{s.name}</strong>
+          <span className="compact-row-detail">
+            {s.course}
+            {s.totalOwed !== "₹0" && s.totalOwed !== "AED0" ? ` · ${s.totalOwed} owed` : " · Paid up"}
+          </span>
         </div>
       ))}
       {remaining > 0 && (
         <button className="inline-show-more" onClick={() => setVisibleCount(v => v + PAGE_SIZE)}>
-          <Icon name="chevron" size={14} />
           Show {Math.min(remaining, PAGE_SIZE)} more ({remaining} remaining)
         </button>
       )}

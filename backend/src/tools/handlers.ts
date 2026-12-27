@@ -760,14 +760,21 @@ function confidenceLabel(score: number): "strong" | "possible" | "none" {
 }
 
 function friendlyReason(reason: string): string {
-  // Strip internal jargon, keep it simple
+  if (reason.includes("Known payer") && reason.includes("linked to") && reason.includes("students")) {
+    // e.g. "Known payer Pranav Patel linked to 3 students with same amount due"
+    const match = reason.match(/linked to (\d+) students/);
+    return `Known payer, but linked to ${match?.[1] || "multiple"} students — which child?`;
+  }
   if (reason.includes("Known payer") && reason.includes("exact amount")) return "Known payer, exact amount";
-  if (reason.includes("partially matches")) return "Payer name partially matches";
-  if (reason.includes("Common surname")) return "Common surname — multiple families";
-  if (reason.includes("Surname match")) return "Surname match, exact amount";
-  if (reason.includes("matches student name")) return "Payer name matches student";
-  if (reason.includes("Amount matches but no payer")) return "Amount matches, unknown payer";
-  if (reason.includes("no payer name")) return "No payer name on payment";
+  if (reason.includes("partially matches")) return "Payer name is a partial match";
+  if (reason.includes("Common surname")) {
+    const match = reason.match(/shared by (\d+) families/);
+    return `Common surname shared by ${match?.[1] || "multiple"} families`;
+  }
+  if (reason.includes("Surname match")) return "Surname matches, exact amount";
+  if (reason.includes("matches student name")) return "Payer name matches student name";
+  if (reason.includes("Amount matches but no payer link")) return "Amount matches, but payer not in family map";
+  if (reason.includes("no payer name")) return "No payer name on this payment";
   return reason;
 }
 
