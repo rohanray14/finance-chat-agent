@@ -53,8 +53,8 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const handleSend = async () => {
-    const trimmed = input.trim();
+  const handleSend = async (overrideMessage?: string) => {
+    const trimmed = (overrideMessage ?? input).trim();
     if (!trimmed || loading) return;
 
     const userMessage: Message = {
@@ -131,8 +131,32 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
       <div className="thread" role="log" aria-label="Finance conversation">
         <div className="thread-date"><span />Today, {dateLabel}<span /></div>
         {messages.length === 0 && (
-          <div style={{ textAlign: "center", color: "var(--muted)", marginTop: "2rem" }}>
-            Ask a question about payments, families, or students.
+          <div className="welcome-card-wrap">
+            <div className="welcome-card">
+              <span className="welcome-avatar"><Icon name="spark" size={22} /></span>
+              <h3 className="welcome-title">Finance Agent</h3>
+              <p className="welcome-subtitle">
+                Hi! I can help you with payments, overdue families, and enrolments.
+              </p>
+              <div className="welcome-queries">
+                {[
+                  "Who's overdue this month?",
+                  "Show recent payments",
+                  "Any unmatched payments?",
+                  "New enrolments this term",
+                ].map((q) => (
+                  <button
+                    key={q}
+                    className="welcome-query"
+                    onClick={() => handleSend(q)}
+                    disabled={loading}
+                  >
+                    <span className="welcome-query-arrow">→</span>
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
         {messages.map((msg) => (

@@ -528,7 +528,7 @@ export function runTool(name: string, input: Record<string, unknown>): unknown {
     case "get_overdue_families":
       return getOverdueFamilies();
     case "get_unmatched_payments":
-      return getUnmatchedPayments();
+      return getReviewQueue();
     case "search_by_payer":
       return searchByPayer(input as { payer_name: string });
     case "mark_reminder_sent":

@@ -174,7 +174,7 @@ function InlinePaymentCards({ payments }: { payments: ReviewPayment[] }) {
             )}
 
             {/* Other candidates */}
-            {p.otherCandidates.length > 0 && !isDone && (
+            {p.otherCandidates && p.otherCandidates.length > 0 && !isDone && (
               <div className="inline-card-others">
                 Also possible: {p.otherCandidates.map(c => c.studentName).join(", ")}
               </div>
@@ -335,7 +335,15 @@ export default function MessageBubble({ role, content, familyDraft, panelType, p
     try {
       const data = JSON.parse(panelData);
       if (panelType === "payment_review" && data.found && data.payments?.length > 0) {
-        inlineCards = <InlinePaymentCards payments={data.payments} />;
+        // Normalize: old data uses `id`, new uses `paymentId`
+        const normalized = data.payments.map((p: Record<string, unknown>) => ({
+          ...p,
+          paymentId: p.paymentId ?? p.id,
+          otherCandidates: p.otherCandidates ?? [],
+          suggestion: p.suggestion ?? null,
+          rejectReason: p.rejectReason ?? null,
+        }));
+        inlineCards = <InlinePaymentCards payments={normalized} />;
       } else if (panelType === "overdue_list" && data.found && data.families?.length > 0) {
         inlineCards = <InlineOverdueCards families={data.families} />;
       }

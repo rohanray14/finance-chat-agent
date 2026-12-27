@@ -45,10 +45,21 @@ export default function App() {
     }
   };
 
-  const handleNewConversation = () => {
-    setActiveConvId(null);
-    setPanelType(null);
-    setPanelData(null);
+  const handleNewConversation = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/conversations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "New conversation" }),
+      });
+      const data = await res.json();
+      setActiveConvId(data.id);
+      setPanelType(null);
+      setPanelData(null);
+      loadConversations();
+    } catch {
+      console.error("Failed to create conversation");
+    }
   };
 
   const handleSelectConversation = (id: number) => {

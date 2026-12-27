@@ -46,9 +46,9 @@ const tools: Anthropic.Tool[] = [
     },
   },
   {
-    name: "get_unmatched_payments",
+    name: "get_review_queue",
     description:
-      "Get payments that haven't been matched to any student's installment. These need HOD review. Each payment shows the amount, payer name (may be blank), source, and date.",
+      "Get payments that haven't been matched to any student's installment. Each payment includes the AI's suggested student match (with reason and confidence score), other candidates, and why it wasn't auto-matched. Use this when the HOD asks about unmatched payments, payments needing review, or the review queue.",
     input_schema: {
       type: "object" as const,
       properties: {},
@@ -154,16 +154,6 @@ const tools: Anthropic.Tool[] = [
         },
       },
       required: ["payment_id"],
-    },
-  },
-  {
-    name: "get_review_queue",
-    description:
-      "Get the payment review queue — payments that couldn't be automatically matched. Each payment includes the AI's suggested student match (with reason and confidence score), other candidates, and why it wasn't auto-matched. Use this when the HOD asks about payments needing review.",
-    input_schema: {
-      type: "object" as const,
-      properties: {},
-      required: [],
     },
   },
   {

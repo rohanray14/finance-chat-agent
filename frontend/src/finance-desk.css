@@ -59,6 +59,16 @@
 .thread { flex: 1; overflow: auto; padding: 19px clamp(12px, 2vw, 26px) 21px; background: #f4f7fc radial-gradient(#dbe4f1 0.8px, transparent 0.8px) 0 0 / 17px 17px; }
 .thread-date { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 20px; color: #4c607c; font-size: 14px; font-weight: 600; }
 .thread-date span { width: 22px; height: 1px; background: #bfcce0; }
+.welcome-card-wrap { display: flex; justify-content: center; align-items: center; flex: 1; padding: 0 20px; }
+.welcome-card { background: #fff; border: 1px solid #d8e0ed; border-radius: 16px; padding: 32px 30px 24px; max-width: 400px; width: 100%; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+.welcome-avatar { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: var(--blue); color: #fff; margin-bottom: 14px; }
+.welcome-title { font-size: 17px; font-weight: 700; color: var(--ink); margin: 0 0 6px; }
+.welcome-subtitle { font-size: 14px; color: var(--muted); margin: 0 0 22px; line-height: 1.5; }
+.welcome-queries { display: flex; flex-direction: column; gap: 6px; }
+.welcome-query { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 1px solid #e4e9f2; border-radius: 10px; background: #fafbfe; color: var(--ink); font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.welcome-query:hover { border-color: var(--blue); background: #eef3ff; }
+.welcome-query:disabled { opacity: 0.5; cursor: default; }
+.welcome-query-arrow { color: var(--blue); font-size: 15px; flex: none; }
 .message { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 15px; }
 .message.hod { justify-content: flex-end; }
 .chat-avatar { width: 29px; height: 29px; border-radius: 9px; color: var(--blue); background: #e1ebff; }
