@@ -7,6 +7,8 @@ interface Message {
   role: "user" | "agent";
   content: string;
   family_draft: string | null;
+  panel_type: string | null;
+  panel_data: string | null;
   created_at: string;
 }
 
@@ -60,6 +62,8 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
       role: "user",
       content: trimmed,
       family_draft: null,
+      panel_type: null,
+      panel_data: null,
       created_at: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, userMessage]);
@@ -87,6 +91,8 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
         role: "agent",
         content: data.content,
         family_draft: data.familyDraft,
+        panel_type: data.panelType,
+        panel_data: data.panelData,
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, agentMessage]);
@@ -97,6 +103,8 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
         role: "agent",
         content: "Sorry, something went wrong. Please try again.",
         family_draft: null,
+        panel_type: null,
+        panel_data: null,
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, errorMessage]);
@@ -133,6 +141,8 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
             role={msg.role}
             content={msg.content}
             familyDraft={msg.family_draft}
+            panelType={msg.panel_type}
+            panelData={msg.panel_data}
             timestamp={msg.created_at}
           />
         ))}
