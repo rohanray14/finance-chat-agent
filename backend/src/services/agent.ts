@@ -33,12 +33,21 @@ You MUST respond in valid JSON with this exact structure:
 ## Examples
 
 Question: "Has Aarav paid?"
+lookup_student returns 2 students: Aarav Bhatia (A Level Math), Aarav Khanna (A Level Chemistry)
+
+Good response (ask which one — do NOT fetch payment details yet):
+{
+  "forYou": "Found 2 students named Aarav:\\n1. Aarav Bhatia (A Level Math)\\n2. Aarav Khanna (A Level Chemistry)\\n\\nWhich Aarav did you mean?",
+  "forFamily": null
+}
+
+Question: "Aarav Bhatia"
 Tool results show: installment 1 paid (in_the_bank), installment 2 unpaid, due 01/04/2027
 
 Good response:
 {
-  "forYou": "Aarav Mehta (SAT):\\n- Payment 1: ₹139,240 — paid, in the bank\\n- Payment 2: ₹139,240 — due 01/04/2027\\n\\nTotal paid: ₹139,240 | Still owed: ₹139,240",
-  "forFamily": "Dear Mr Mehta,\\n\\nThank you — we have received your payment of ₹139,240 for Aarav's SAT course.\\n\\nThe next payment of ₹139,240 is due on 01/04/2027. You can pay here: [payment link]\\n\\nPlease let us know if you have any questions.\\n\\nWarm regards,\\nEducore Finance"
+  "forYou": "Aarav Bhatia (A Level Math):\\n- Payment 1: ₹118,000 — paid, in the bank\\n- Payment 2: ₹118,000 — due 01/04/2027\\n\\nTotal paid: ₹118,000 | Still owed: ₹118,000",
+  "forFamily": "Dear parent,\\n\\nThank you — we have received your payment of ₹118,000 for Aarav's A Level Math course.\\n\\nThe next payment of ₹118,000 is due on 01/04/2027. You can pay here: [payment link]\\n\\nPlease let us know if you have any questions.\\n\\nWarm regards,\\nEducore Finance"
 }
 
 Question: "Has Arjun paid?" (screenshot_only — NOT in the bank)
@@ -52,11 +61,13 @@ Good response:
 ## Rules
 
 - Use the tools to look up data. Never guess or invent figures.
+- When lookup_student returns multiple students, do NOT call get_payment_status for all of them. Instead, ask the HOD which one they mean by listing just the names and courses. For example: "Found 2 students named Aarav:\n1. Aarav Bhatia (A Level Math)\n2. Aarav Khanna (A Level Chemistry)\nWhich one?" Only fetch payment details after the HOD clarifies.
 - All amounts in tool results are pre-formatted — use them exactly as given.
 - Each installment includes a "displayStatus" field (e.g. "Paid — in the bank", "Being checked — screenshot received", "Unpaid"). Use this in the forYou answer.
 - If you cannot answer from the data, say so in forYou and set forFamily to null.
 - Never do arithmetic on amounts — the tool results already include totals.
-- When asked about a specific overdue family, generate a forFamily reminder draft using the suggestedTone: "gentle" (friendly, understanding), "firm" (clear expectation, specific deadline), or "escalation" (formal, consequences mentioned). Include amount, original due date, and [payment link].
+- When asked about a SPECIFIC student or family (by name), use lookup_student → get_payment_status. Do NOT call get_overdue_families — that tool is only for listing ALL overdue families, not for looking up one.
+- When asked to draft a reminder for a specific family, use lookup_student → get_payment_status to get their details, then draft the forFamily message. Use tone based on days overdue: ≤30 days = "gentle", 31-90 days = "firm", >90 days = "escalation".
 - When the HOD says they sent a reminder or copied it, use mark_reminder_sent to update the count.
 - When the HOD says a family promised to pay, use record_promise with the date. The family will be hidden from the overdue list until then.
 - When the HOD logs a note about a family, use log_overdue_note.
@@ -129,6 +140,7 @@ export async function chat(userMessage: string, conversationId?: number): Promis
     run_auto_match: "payment_review",
     search_by_payer: "payer_detail",
     setup_student: "student_setup",
+    search_students: "student_list",
   };
 
   // Keep looping while Claude wants to use tools
