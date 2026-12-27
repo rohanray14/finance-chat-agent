@@ -2,6 +2,7 @@ import StudentDetail from "./StudentDetail";
 import OverdueList from "./OverdueList";
 import PaymentReview from "./PaymentReview";
 import StudentSetup from "./StudentSetup";
+import { API_BASE } from "../../config";
 
 const glyphs = {
   person: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
@@ -18,6 +19,20 @@ interface DetailPanelProps {
 }
 
 export default function DetailPanel({ panelType, panelData, onPanelUpdate }: DetailPanelProps) {
+  if (panelType === "student_detail_loading") {
+    return (
+      <>
+        <div className="pane-heading">
+          <div className="pane-icon details-icon"><Icon name="person" size={21} /></div>
+          <div><h2 id="details-title">Loading...</h2><p>Fetching student details</p></div>
+        </div>
+        <div className="detail-loading">
+          <div className="thinking-dots"><span /><span /><span /></div>
+        </div>
+      </>
+    );
+  }
+
   if (!panelType || !panelData) {
     return (
       <>
@@ -41,7 +56,7 @@ export default function DetailPanel({ panelType, panelData, onPanelUpdate }: Det
 
   const refreshReviewQueue = async () => {
     try {
-      const res = await fetch("http://localhost:3001/api/payments/review");
+      const res = await fetch(`${API_BASE}/payments/review`);
       const newData = await res.json();
       onPanelUpdate("payment_review", JSON.stringify(newData));
     } catch {
@@ -64,14 +79,20 @@ export default function DetailPanel({ panelType, panelData, onPanelUpdate }: Det
     }
   })();
 
-  const titles: Record<string, { title: string; subtitle: string }> = {
-    student_detail: { title: "Payment details", subtitle: "Student fee overview" },
-    overdue_list: { title: "Overdue families", subtitle: "Families with late payments" },
-    payment_review: { title: "Payment review", subtitle: "Unmatched payments" },
-    student_setup: { title: "Student setup", subtitle: "New student created" },
+  // Dynamic titles — show student name when viewing a student
+  const getTitle = (): { title: string; subtitle: string } => {
+    if (panelType === "student_detail" && data?.student?.name) {
+      return { title: data.student.name, subtitle: `${data.student.course} · Fee overview` };
+    }
+    const defaults: Record<string, { title: string; subtitle: string }> = {
+      overdue_list: { title: "Overdue families", subtitle: "Families with late payments" },
+      payment_review: { title: "Payment review", subtitle: "Unmatched payments" },
+      student_setup: { title: "Student setup", subtitle: "New student created" },
+    };
+    return defaults[panelType] || { title: "Details", subtitle: "" };
   };
 
-  const { title, subtitle } = titles[panelType] || { title: "Details", subtitle: "" };
+  const { title, subtitle } = getTitle();
 
   return (
     <>

@@ -1,3 +1,4 @@
+import "dotenv/config";
 import Anthropic from "@anthropic-ai/sdk";
 import tools from "../tools/definitions";
 import { runTool } from "../tools/handlers";
@@ -74,6 +75,7 @@ interface AgentResponse {
   familyDraft: string | null;
   panelType: string | null;
   panelData: string | null;
+  toolsCalled: string[];
 }
 
 export async function chat(userMessage: string, conversationId?: number): Promise<AgentResponse> {
@@ -117,6 +119,7 @@ export async function chat(userMessage: string, conversationId?: number): Promis
   // Track the last meaningful tool result for the detail panel
   let lastPanelTool: string | null = null;
   let lastPanelData: unknown = null;
+  const toolsCalled: string[] = [];
 
   // Map tool names to panel types
   const toolToPanelType: Record<string, string> = {
@@ -140,6 +143,7 @@ export async function chat(userMessage: string, conversationId?: number): Promis
     const toolResults: Anthropic.ToolResultBlockParam[] = toolUseBlocks.map(
       (toolUse) => {
         console.log(`Tool called: ${toolUse.name}`, toolUse.input);
+        toolsCalled.push(toolUse.name);
         const result = runTool(toolUse.name, toolUse.input);
         console.log(`Tool result:`, JSON.stringify(result, null, 2));
 
@@ -192,6 +196,7 @@ export async function chat(userMessage: string, conversationId?: number): Promis
     familyDraft: parsed.forFamily,
     panelType,
     panelData,
+    toolsCalled,
   };
 }
 

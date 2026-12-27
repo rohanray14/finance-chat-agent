@@ -1,4 +1,5 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
+import { API_BASE } from "../../config";
 
 const glyphs = {
   spark: "M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2z",
@@ -10,6 +11,8 @@ const glyphs = {
   info: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 11v5m0-8h.01",
   alert: "M12 9v4m0 4h.01M10.3 3.2 1.8 18a2 2 0 0 0 1.7 3h16.9a2 2 0 0 0 1.7-3L13.6 3.2a2 2 0 0 0-3.4 0z",
   mark: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
+  search: "M21 21l-4.35-4.35M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z",
+  chevron: "M6 9l6 6 6-6",
 };
 
 function Icon({ name, size = 18 }: { name: keyof typeof glyphs; size?: number }) {
@@ -26,7 +29,9 @@ interface MessageBubbleProps {
   onPanelUpdate?: (panelType: string | null, panelData: string | null) => void;
 }
 
-// --- Draft component (unchanged) ---
+const PAGE_SIZE = 10;
+
+// --- Draft component ---
 function Draft({ text }: { text: string }) {
   const [result, setResult] = useState<"ready" | "copied" | "failed">("ready");
   const message = useRef<HTMLParagraphElement>(null);
@@ -102,8 +107,9 @@ function confirmationLabel(c: string): string {
 }
 
 async function fetchStudentProfile(studentId: number, onPanelUpdate: (type: string | null, data: string | null) => void) {
+  onPanelUpdate("student_detail_loading", JSON.stringify({ loading: true }));
   try {
-    const res = await fetch(`http://localhost:3001/api/students/${studentId}/status`);
+    const res = await fetch(`${API_BASE}/students/${studentId}/status`);
     const data = await res.json();
     if (data.found) {
       onPanelUpdate("student_detail", JSON.stringify(data));
@@ -113,50 +119,93 @@ async function fetchStudentProfile(studentId: number, onPanelUpdate: (type: stri
   }
 }
 
-function InlinePaymentCards({ payments, onStudentClick }: { payments: ReviewPayment[]; onStudentClick?: (studentId: number) => void }) {
+function InlinePaymentCards({ payments, onStudentClick, onActionComplete }: {
+  payments: ReviewPayment[];
+  onStudentClick?: (studentId: number) => void;
+  onActionComplete?: () => void;
+}) {
   const [actionStatus, setActionStatus] = useState<Record<number, string>>({});
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return payments;
+    const q = search.toLowerCase();
+    return payments.filter(p =>
+      p.payerName?.toLowerCase().includes(q) ||
+      p.amount?.toLowerCase().includes(q) ||
+      p.suggestion?.studentName.toLowerCase().includes(q)
+    );
+  }, [payments, search]);
+
+  const visible = filtered.slice(0, visibleCount);
+  const remaining = filtered.length - visibleCount;
 
   const handleConfirm = async (paymentId: number, installmentId: number) => {
     setActionStatus(prev => ({ ...prev, [paymentId]: "confirming" }));
     try {
-      const res = await fetch("http://localhost:3001/api/payments/confirm", {
+      const res = await fetch(`${API_BASE}/payments/confirm`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ payment_id: paymentId, installment_id: installmentId }),
       });
       const result = await res.json();
-      setActionStatus(prev => ({
-        ...prev,
-        [paymentId]: result.success ? "confirmed" : (result.message || "failed"),
-      }));
+      if (result.success) {
+        setActionStatus(prev => ({ ...prev, [paymentId]: "confirmed" }));
+        onActionComplete?.();
+      } else {
+        setActionStatus(prev => ({ ...prev, [paymentId]: `error:${result.message || "Match failed"}` }));
+      }
     } catch {
-      setActionStatus(prev => ({ ...prev, [paymentId]: "failed" }));
+      setActionStatus(prev => ({ ...prev, [paymentId]: "error:Network error — check your connection" }));
     }
   };
 
   const handleEscalate = async (paymentId: number) => {
     setActionStatus(prev => ({ ...prev, [paymentId]: "escalating" }));
     try {
-      const res = await fetch("http://localhost:3001/api/payments/escalate", {
+      const res = await fetch(`${API_BASE}/payments/escalate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ payment_id: paymentId }),
       });
       const result = await res.json();
-      setActionStatus(prev => ({
-        ...prev,
-        [paymentId]: result.success ? "escalated" : "failed",
-      }));
+      if (result.success) {
+        setActionStatus(prev => ({ ...prev, [paymentId]: "escalated" }));
+        onActionComplete?.();
+      } else {
+        setActionStatus(prev => ({ ...prev, [paymentId]: `error:${result.message || "Escalation failed"}` }));
+      }
     } catch {
-      setActionStatus(prev => ({ ...prev, [paymentId]: "failed" }));
+      setActionStatus(prev => ({ ...prev, [paymentId]: "error:Network error — check your connection" }));
     }
+  };
+
+  const retry = (paymentId: number) => {
+    setActionStatus(prev => {
+      const next = { ...prev };
+      delete next[paymentId];
+      return next;
+    });
   };
 
   return (
     <div className="inline-cards">
-      {payments.map((p) => {
+      {payments.length > PAGE_SIZE && (
+        <div className="inline-card-search">
+          <Icon name="search" size={14} />
+          <input
+            placeholder="Filter by name or amount..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setVisibleCount(PAGE_SIZE); }}
+          />
+        </div>
+      )}
+      {visible.map((p) => {
         const status = actionStatus[p.paymentId];
         const isDone = status === "confirmed" || status === "escalated";
+        const isError = status?.startsWith("error:");
+        const errorMsg = isError ? status.slice(6) : null;
 
         return (
           <div key={p.paymentId} className={`inline-card ${isDone ? "done" : ""}`}>
@@ -175,7 +224,6 @@ function InlinePaymentCards({ payments, onStudentClick }: { payments: ReviewPaym
               </div>
             </div>
 
-            {/* Suggestion */}
             {p.suggestion && !isDone && (
               <div className="inline-card-suggestion">
                 <Icon name="mark" size={14} />
@@ -191,22 +239,24 @@ function InlinePaymentCards({ payments, onStudentClick }: { payments: ReviewPaym
               </div>
             )}
 
-            {/* Other candidates */}
             {p.otherCandidates && p.otherCandidates.length > 0 && !isDone && (
               <div className="inline-card-others">
                 Also possible: {p.otherCandidates.map(c => c.studentName).join(", ")}
               </div>
             )}
 
-            {/* Reject reason (no suggestion) */}
             {p.rejectReason && !p.suggestion && !isDone && (
               <div className="inline-card-warn">
                 <Icon name="alert" size={14} /> {p.rejectReason}
               </div>
             )}
 
-            {/* Actions */}
-            {status === "confirmed" ? (
+            {isError ? (
+              <div className="inline-card-error">
+                <span>{errorMsg}</span>
+                <button onClick={() => retry(p.paymentId)}>Retry</button>
+              </div>
+            ) : status === "confirmed" ? (
               <div className="inline-card-status paid">
                 <Icon name="check" size={14} /> Matched
               </div>
@@ -239,6 +289,12 @@ function InlinePaymentCards({ payments, onStudentClick }: { payments: ReviewPaym
           </div>
         );
       })}
+      {remaining > 0 && (
+        <button className="inline-show-more" onClick={() => setVisibleCount(v => v + PAGE_SIZE)}>
+          <Icon name="chevron" size={14} />
+          Show {Math.min(remaining, PAGE_SIZE)} more ({remaining} remaining)
+        </button>
+      )}
     </div>
   );
 }
@@ -260,26 +316,56 @@ interface OverdueFamily {
   latestNote: string | null;
 }
 
-function InlineOverdueCards({ families, onStudentClick }: { families: OverdueFamily[]; onStudentClick?: (studentId: number) => void }) {
+function InlineOverdueCards({ families, onStudentClick, onActionComplete }: {
+  families: OverdueFamily[];
+  onStudentClick?: (studentId: number) => void;
+  onActionComplete?: () => void;
+}) {
   const [actionStatus, setActionStatus] = useState<Record<number, string>>({});
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return families;
+    const q = search.toLowerCase();
+    return families.filter(f =>
+      f.studentName.toLowerCase().includes(q) ||
+      f.course.toLowerCase().includes(q) ||
+      f.parentName?.toLowerCase().includes(q) ||
+      f.amountOwed.toLowerCase().includes(q)
+    );
+  }, [families, search]);
+
+  const visible = filtered.slice(0, visibleCount);
+  const remaining = filtered.length - visibleCount;
 
   const handleMarkSent = async (studentId: number, installmentId: number) => {
     const key = installmentId;
     setActionStatus(prev => ({ ...prev, [key]: "sending" }));
     try {
-      const res = await fetch("http://localhost:3001/api/overdue/mark-sent", {
+      const res = await fetch(`${API_BASE}/overdue/mark-sent`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ student_id: studentId, installment_id: installmentId }),
       });
       const result = await res.json();
-      setActionStatus(prev => ({
-        ...prev,
-        [key]: result.success ? "sent" : "failed",
-      }));
+      if (result.success) {
+        setActionStatus(prev => ({ ...prev, [key]: "sent" }));
+        onActionComplete?.();
+      } else {
+        setActionStatus(prev => ({ ...prev, [key]: `error:${result.message || "Failed to mark sent"}` }));
+      }
     } catch {
-      setActionStatus(prev => ({ ...prev, [key]: "failed" }));
+      setActionStatus(prev => ({ ...prev, [key]: "error:Network error — check your connection" }));
     }
+  };
+
+  const retry = (key: number) => {
+    setActionStatus(prev => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   };
 
   const toneColors: Record<string, string> = {
@@ -290,14 +376,28 @@ function InlineOverdueCards({ families, onStudentClick }: { families: OverdueFam
 
   return (
     <div className="inline-cards">
-      {families.map((f) => {
+      {families.length > PAGE_SIZE && (
+        <div className="inline-card-search">
+          <Icon name="search" size={14} />
+          <input
+            placeholder="Filter by name, course, or amount..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setVisibleCount(PAGE_SIZE); }}
+          />
+        </div>
+      )}
+      {visible.map((f) => {
         const status = actionStatus[f.installmentId];
+        const isError = status?.startsWith("error:");
+        const errorMsg = isError ? status.slice(6) : null;
+
         return (
-          <div key={f.installmentId} className="inline-card">
-            <div
-              className={`inline-card-header ${onStudentClick ? "clickable-card" : ""}`}
-              onClick={() => onStudentClick?.(f.studentId)}
-            >
+          <div
+            key={f.installmentId}
+            className={`inline-card ${onStudentClick ? "clickable-card" : ""}`}
+            onClick={() => onStudentClick?.(f.studentId)}
+          >
+            <div className="inline-card-header">
               <div>
                 <strong>{f.studentName}</strong>
                 <span className="inline-card-meta">{f.course}</span>
@@ -315,14 +415,20 @@ function InlineOverdueCards({ families, onStudentClick }: { families: OverdueFam
             {f.latestNote && (
               <div className="inline-card-others">Note: {f.latestNote}</div>
             )}
-            <div className="inline-card-actions">
+            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+            <div className="inline-card-actions" onClick={(e) => e.stopPropagation()}>
               <span
                 className="inline-tone-badge"
                 style={{ color: toneColors[f.suggestedTone] || "var(--muted)" }}
               >
                 {f.suggestedTone} tone
               </span>
-              {status === "sent" ? (
+              {isError ? (
+                <div className="inline-card-error" style={{ margin: 0, flex: 1 }}>
+                  <span>{errorMsg}</span>
+                  <button onClick={() => retry(f.installmentId)}>Retry</button>
+                </div>
+              ) : status === "sent" ? (
                 <span className="inline-card-status paid" style={{ margin: 0 }}>
                   <Icon name="check" size={14} /> Marked sent
                 </span>
@@ -340,8 +446,22 @@ function InlineOverdueCards({ families, onStudentClick }: { families: OverdueFam
           </div>
         );
       })}
+      {remaining > 0 && (
+        <button className="inline-show-more" onClick={() => setVisibleCount(v => v + PAGE_SIZE)}>
+          <Icon name="chevron" size={14} />
+          Show {Math.min(remaining, PAGE_SIZE)} more ({remaining} remaining)
+        </button>
+      )}
     </div>
   );
+}
+
+// --- Simple markdown to HTML ---
+function renderMarkdown(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*(.+?)\*/g, "<em>$1</em>")
+    .replace(/`(.+?)`/g, "<code>$1</code>");
 }
 
 // --- Main bubble component ---
@@ -350,9 +470,19 @@ export default function MessageBubble({ role, content, familyDraft, panelType, p
   const isAgent = role === "agent";
   const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(timestamp));
 
-  // Parse panel data for inline cards
   const handleStudentClick = onPanelUpdate
     ? (studentId: number) => fetchStudentProfile(studentId, onPanelUpdate)
+    : undefined;
+
+  // Refresh the detail panel's review queue after a payment action
+  const refreshReviewPanel = onPanelUpdate
+    ? async () => {
+        try {
+          const res = await fetch(`${API_BASE}/payments/review`);
+          const data = await res.json();
+          onPanelUpdate("payment_review", JSON.stringify(data));
+        } catch { /* silent */ }
+      }
     : undefined;
 
   let inlineCards: React.ReactNode = null;
@@ -360,7 +490,6 @@ export default function MessageBubble({ role, content, familyDraft, panelType, p
     try {
       const data = JSON.parse(panelData);
       if (panelType === "payment_review" && data.found && data.payments?.length > 0) {
-        // Normalize: old data uses `id`, new uses `paymentId`
         const normalized = data.payments.map((p: Record<string, unknown>) => ({
           ...p,
           paymentId: p.paymentId ?? p.id,
@@ -368,7 +497,7 @@ export default function MessageBubble({ role, content, familyDraft, panelType, p
           suggestion: p.suggestion ?? null,
           rejectReason: p.rejectReason ?? null,
         }));
-        inlineCards = <InlinePaymentCards payments={normalized} onStudentClick={handleStudentClick} />;
+        inlineCards = <InlinePaymentCards payments={normalized} onStudentClick={handleStudentClick} onActionComplete={refreshReviewPanel} />;
       } else if (panelType === "overdue_list" && data.found && data.families?.length > 0) {
         inlineCards = <InlineOverdueCards families={data.families} onStudentClick={handleStudentClick} />;
       }
@@ -384,7 +513,7 @@ export default function MessageBubble({ role, content, familyDraft, panelType, p
             <Icon name="lock" size={16} /> For You <small>Internal</small>
           </div>
         )}
-        <p style={{ whiteSpace: "pre-wrap" }}>{content}</p>
+        <p style={{ whiteSpace: "pre-wrap" }} dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }} />
         {inlineCards}
         {familyDraft && <Draft text={familyDraft} />}
         <time dateTime={new Date(timestamp).toISOString()}>

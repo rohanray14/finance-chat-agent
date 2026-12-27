@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
 import MessageBubble from "./MessageBubble";
 
+import { API_BASE } from "../../config";
+
 interface Message {
   id: number;
   role: "user" | "agent";
@@ -12,7 +14,7 @@ interface Message {
   created_at: string;
 }
 
-const API_URL = "http://localhost:3001/api/chat";
+const API_URL = `${API_BASE}/chat`;
 
 const glyphs = {
   spark: "M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2z",
@@ -162,7 +164,7 @@ export default function ChatPane({ conversationId, onPanelUpdate, onConversation
           <article className="message agent">
             <span className="chat-avatar"><Icon name="spark" size={16} /></span>
             <div className="bubble">
-              <p style={{ color: "var(--muted)" }}>Thinking...</p>
+              <div className="thinking-dots"><span /><span /><span /></div>
             </div>
           </article>
         )}

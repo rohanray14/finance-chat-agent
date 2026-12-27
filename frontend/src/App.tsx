@@ -1,11 +1,10 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import ConversationSidebar from "./components/chat/ConversationSidebar";
 import type { Conversation } from "./components/chat/ConversationSidebar";
 import ChatPane from "./components/chat/ChatPane";
 import DetailPanel from "./components/panels/DetailPanel";
+import { API_BASE } from "./config";
 import "./finance-desk.css";
-
-const API_BASE = "http://localhost:3001/api";
 
 const glyphs = {
   school: "M3 22h18M6 22V9l6-5 6 5v13M10 22v-5h4v5M12 4V2m0 0h5l-1 2h-4M9 12h.01M15 12h.01",
@@ -25,6 +24,9 @@ export default function App() {
   const [mobilePane, setMobilePane] = useState<"chat" | "details">("chat");
   const [pendingQuery, setPendingQuery] = useState<string | null>(null);
 
+  // Store panel state per conversation so it restores when switching
+  const panelCache = useRef<Record<number, { type: string; data: string }>>({});
+
   const loadConversations = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE}/conversations`);
@@ -43,6 +45,10 @@ export default function App() {
     if (type && data) {
       setPanelType(type);
       setPanelData(data);
+      // Cache for the active conversation
+      if (activeConvId && type !== "student_detail_loading") {
+        panelCache.current[activeConvId] = { type, data };
+      }
     }
   };
 
@@ -64,14 +70,26 @@ export default function App() {
   };
 
   const handleSelectConversation = (id: number) => {
+    // Save current panel state before switching
+    if (activeConvId && panelType && panelData && panelType !== "student_detail_loading") {
+      panelCache.current[activeConvId] = { type: panelType, data: panelData };
+    }
     setActiveConvId(id);
-    setPanelType(null);
-    setPanelData(null);
+    // Restore cached panel state for the selected conversation
+    const cached = panelCache.current[id];
+    if (cached) {
+      setPanelType(cached.type);
+      setPanelData(cached.data);
+    } else {
+      setPanelType(null);
+      setPanelData(null);
+    }
   };
 
   const handleDeleteConversation = async (id: number) => {
     try {
       await fetch(`${API_BASE}/conversations/${id}`, { method: "DELETE" });
+      delete panelCache.current[id];
       if (activeConvId === id) {
         setActiveConvId(null);
         setPanelType(null);
@@ -80,6 +98,19 @@ export default function App() {
       loadConversations();
     } catch {
       console.error("Failed to delete conversation");
+    }
+  };
+
+  const handleRenameConversation = async (id: number, title: string) => {
+    try {
+      await fetch(`${API_BASE}/conversations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      loadConversations();
+    } catch {
+      console.error("Failed to rename conversation");
     }
   };
 
@@ -129,6 +160,7 @@ export default function App() {
           onNew={handleNewConversation}
           onDelete={handleDeleteConversation}
           onQuickQuery={handleQuickQuery}
+          onRename={handleRenameConversation}
         />
         <div className="main-content">
           <div className="mobile-switch" role="group" aria-label="Workspace view">
